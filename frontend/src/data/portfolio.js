@@ -22,7 +22,7 @@ export const personalInfo = {
     email: "mailto:kunaldhangar184@gmail.com",
   },
   available: true,
-  resumeUrl: "#",
+  resumeUrl: "/Kunal_Resume_FSAI.pdf",
 };
 
 export const skills = {

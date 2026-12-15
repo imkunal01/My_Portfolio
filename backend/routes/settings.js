@@ -71,10 +71,10 @@ router.get("/cv/view", async (req, res) => {
     }
 
     // Fallback: check frontend public folder
-    const fallbackPath = path.join(__dirname, "..", "..", "frontend", "public", "KunalApproved5.pdf");
+    const fallbackPath = path.join(__dirname, "..", "..", "frontend", "public", "Kunal_Resume_FSAI.pdf");
     if (fs.existsSync(fallbackPath)) {
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", 'inline; filename="Resume.pdf"');
+      res.setHeader("Content-Disposition", 'inline; filename="Kunal_Resume_FSAI.pdf"');
       res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       return res.sendFile(fallbackPath);
@@ -105,10 +105,10 @@ router.get("/cv/download", async (req, res) => {
       return res.send(buffer);
     }
 
-    const fallbackPath = path.join(__dirname, "..", "..", "frontend", "public", "KunalApproved5.pdf");
+    const fallbackPath = path.join(__dirname, "..", "..", "frontend", "public", "Kunal_Resume_FSAI.pdf");
     if (fs.existsSync(fallbackPath)) {
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", 'attachment; filename="Resume.pdf"');
+      res.setHeader("Content-Disposition", 'attachment; filename="Kunal_Resume_FSAI.pdf"');
       res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       return res.sendFile(fallbackPath);

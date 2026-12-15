@@ -22,8 +22,8 @@ import FloatingLines from "../components/FloatingLines";
 
 /* ═══════════════════════ CV Modal ═══════════════════════ */
 const CVModal = ({ isOpen, onClose }) => {
-  const [cvUrl, setCvUrl] = useState("/KunalApproved5.pdf");
-  const [downloadUrl, setDownloadUrl] = useState("/KunalApproved5.pdf");
+  const [cvUrl, setCvUrl] = useState("/Kunal_Resume_FSAI.pdf");
+  const [downloadUrl, setDownloadUrl] = useState("/Kunal_Resume_FSAI.pdf");
 
   useEffect(() => {
     if (isOpen) {
@@ -46,8 +46,8 @@ const CVModal = ({ isOpen, onClose }) => {
         })
         .catch((err) => {
           console.error("Error fetching CV URL:", err);
-          setCvUrl("/KunalApproved5.pdf");
-          setDownloadUrl("/KunalApproved5.pdf");
+          setCvUrl("/Kunal_Resume_FSAI.pdf");
+          setDownloadUrl("/Kunal_Resume_FSAI.pdf");
         });
     }
   }, [isOpen]);
@@ -96,7 +96,7 @@ const CVModal = ({ isOpen, onClose }) => {
                 href={downloadUrl}
                 target="_blank"
                 rel="noreferrer"
-                download="Kunal_Resume.pdf"
+                download="Kunal_Resume_FSAI.pdf"
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors text-xs font-medium shadow-sm"
                 title="Download Resume"
               >
