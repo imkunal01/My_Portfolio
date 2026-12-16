@@ -1,332 +1,557 @@
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { useInView } from "react-intersection-observer";
-import {
-  Github,
-  Linkedin,
-  ArrowUpRight,
-  Briefcase,
-  MapPin,
-  Mail,
-  Code2,
-  Sparkles,
-  Award,
-  X,
-  Download,
-  ExternalLink,
-} from "lucide-react";
-import { personalInfo, experience, certificates } from "../data/portfolio";
-import kunalImg from "../assets/Kunal.png";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { motion as Motion, AnimatePresence } from "framer-motion";
+import { MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
+import PromptBar from "../components/PromptBar";
+import LatticeLoader from "../components/LatticeLoader";
+import bnwPortrait from "../assets/BNW.png";
 
-/* ═══════════════════════ Certificate Modal ═══════════════════════ */
-const CertificateModal = ({ cert, isOpen, onClose }) => {
-  if (!isOpen || !cert) return null;
+const RAG_URL = (import.meta.env.VITE_RAG_URL || "http://localhost:8000").replace(/\/+$/, "");
+const SESSION_KEY = "kunal_chat_session_id";
+const MESSAGES_KEY = "kunal_chat_messages";
 
-  return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 dark:bg-black/70 backdrop-blur-sm"
-        onClick={onClose}
-      >
-        <motion.div
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.9, opacity: 0 }}
-          transition={{ type: "spring", damping: 25 }}
-          className="relative w-full max-w-5xl h-[90vh] bg-white dark:bg-[#111] border border-gray-200 dark:border-white/[0.06] rounded-2xl overflow-hidden shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-white/[0.06] bg-white/95 dark:bg-[#111]/95 backdrop-blur-sm">
-            <div className="flex items-center gap-3">
-              <Award className="text-accent" size={18} />
-              <span className="text-gray-800 dark:text-white/90 text-sm font-medium">
-                {cert.title} &mdash; {cert.issuer}
-              </span>
-            </div>
-            <div className="flex items-center gap-1">
-              <a
-                href={cert.pdfUrl}
-                download
-                className="p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-lg transition-colors text-gray-400 dark:text-white/40 hover:text-gray-700 dark:hover:text-white/80"
-                title="Download Certificate"
-              >
-                <Download size={16} />
-              </a>
-              <button
-                onClick={onClose}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-lg transition-colors text-gray-400 dark:text-white/40 hover:text-gray-700 dark:hover:text-white/80"
-              >
-                <X size={18} />
-              </button>
-            </div>
-          </div>
+const createSessionId = () => `sess_${Math.random().toString(36).slice(2, 10)}`;
 
-          {/* PDF Viewer */}
-          <div className="w-full h-[calc(100%-52px)] bg-gray-50 dark:bg-white/[0.03]">
-            <iframe
-              src={`${cert.pdfUrl}#toolbar=1&navpanes=0&scrollbar=1`}
-              className="w-full h-full"
-              title={`${cert.title} Certificate`}
-              style={{ border: "none" }}
-            />
-          </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
-  );
+const getOrCreateSessionId = () => {
+  try {
+    const existing = window.localStorage.getItem(SESSION_KEY);
+    if (existing && /^sess_[a-z0-9]+$/i.test(existing)) return existing;
+    const next = createSessionId();
+    window.localStorage.setItem(SESSION_KEY, next);
+    return next;
+  } catch {
+    return createSessionId();
+  }
 };
 
-const cardBase =
-  "bento-card rounded-2xl bg-white dark:bg-[#111] border border-gray-200 dark:border-white/[0.06] p-6 h-full shadow-sm";
+const STARTER_CHIPS = [
+  { label: "Ask me anything about me", query: "Tell me about yourself and what you're building right now" },
+  { label: "Explain HireCompass in detail", query: "Explain HireCompass in detail" },
+  { label: "Write a message for Kunal", openNote: true },
+];
+
+const INITIAL_MESSAGE = {
+  id: "intro",
+  role: "assistant",
+  content:
+    "Hey! Kunal here 👋 Ask me anything about my work, projects, or journey (English ya Hinglish, dono chalega 😄). Want me to reply personally? Drop a note with your contact info and I'll read it later.",
+};
+
+const loadSavedMessages = () => {
+  try {
+    const raw = window.localStorage.getItem(MESSAGES_KEY);
+    if (!raw) return [INITIAL_MESSAGE];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [INITIAL_MESSAGE];
+    const valid = parsed.filter(
+      (m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+    );
+    if (valid.length === 0) return [INITIAL_MESSAGE];
+    return valid[0].id === "intro" ? valid : [INITIAL_MESSAGE, ...valid];
+  } catch {
+    return [INITIAL_MESSAGE];
+  }
+};
+
+const computeTypingTargetMs = (replyText = "") => {
+  const jitter = Math.floor(Math.random() * 240) - 120;
+  return Math.min(4400, Math.max(1100, 850 + replyText.length * 14 + jitter));
+};
+
+const waitWithSignal = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    if (ms <= 0) {
+      resolve();
+      return;
+    }
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 const About = () => {
-  const [ref, inView] = useInView({ triggerOnce: true, threshold: 0.05 });
-  const [selectedCert, setSelectedCert] = useState(null);
+  const [messages, setMessages] = useState(loadSavedMessages);
+  const [loading, setLoading] = useState(false);
+  const [loaderStatus, setLoaderStatus] = useState("working");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteName, setNoteName] = useState("");
+  const [noteContact, setNoteContact] = useState("");
+  const [noteMessage, setNoteMessage] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [sessionId, setSessionId] = useState(getOrCreateSessionId);
+  const scrollContainerRef = useRef(null);
+  const controllerRef = useRef(null);
 
-  const fadeUp = (delay = 0) => ({
-    initial: { opacity: 0, y: 30 },
-    animate: inView ? { opacity: 1, y: 0 } : {},
-    transition: { duration: 0.5, delay },
-  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MESSAGES_KEY, JSON.stringify(messages.slice(-30)));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    if (messages.length > 1) return undefined;
+    const ac = new AbortController();
+    fetch(`${RAG_URL}/api/rag/history/${encodeURIComponent(sessionId)}`, { signal: ac.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data?.messages?.length) return;
+        const hydrated = data.messages.map((turn, idx) => ({
+          id: `h_${idx}_${turn.role}`,
+          role: turn.role,
+          content: turn.content,
+        }));
+        setMessages((prev) => (prev.length === 1 ? [INITIAL_MESSAGE, ...hydrated] : prev));
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, loading, loaderStatus, noteOpen]);
+
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  const hasSpeech =
+    typeof window !== "undefined" &&
+    Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  const dictateOnce = useCallback(() => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return Promise.resolve("");
+    return new Promise((resolve) => {
+      const recognition = new SpeechRecognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript || "";
+        resolve(transcript);
+      };
+      recognition.onerror = () => resolve("");
+      recognition.onend = () => resolve("");
+      recognition.start();
+    });
+  }, []);
+
+  const sendMessage = async (rawText) => {
+    const query = (rawText ?? "").trim();
+    if (!query || loading) return;
+
+    setErrorMsg("");
+    setNoteOpen(false);
+
+    const userMsg = {
+      id: `u_${Date.now()}`,
+      role: "user",
+      content: query,
+    };
+
+    const historyPayload = messages
+      .filter((m) => m.id !== "intro")
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, userMsg]);
+    setLoaderStatus("working");
+    setLoading(true);
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const startedAt = performance.now();
+
+    try {
+      const res = await fetch(`${RAG_URL}/api/rag/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message: query,
+          session_id: sessionId,
+          history: historyPayload,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Unable to send message right now.");
+      }
+
+      // Simulate realistic human typing duration scaled by output length
+      const replyText = data.reply || "";
+      const elapsedMs = performance.now() - startedAt;
+      const remainingMs = Math.max(0, computeTypingTargetMs(replyText) - elapsedMs);
+      await waitWithSignal(remainingMs, controller.signal);
+
+      setLoaderStatus("done");
+      await waitWithSignal(240, controller.signal);
+
+      const botMsg = {
+        id: `a_${Date.now()}`,
+        role: "assistant",
+        content: replyText,
+      };
+      setMessages((prev) => [...prev, botMsg]);
+    } catch (err) {
+      if (err.name === "AbortError") {
+        setErrorMsg("Stopped.");
+      } else {
+        const msg =
+          err.message === "Failed to fetch"
+            ? "Chat server is offline right now — start the backend service to chat."
+            : err.message;
+        setErrorMsg(msg);
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
+      setLoading(false);
+    }
+  };
+
+  const handleSaveNote = async (e) => {
+    e.preventDefault();
+    if (!noteContact.trim() || !noteMessage.trim() || noteSaving) return;
+
+    setErrorMsg("");
+    setNoteSaving(true);
+
+    try {
+      const res = await fetch(`${RAG_URL}/api/rag/contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: noteName.trim() || "Visitor",
+          contact: noteContact.trim(),
+          message: noteMessage.trim(),
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Could not save your message right now.");
+      }
+
+      const visitorNoteBubble = {
+        id: `u_${Date.now()}`,
+        role: "user",
+        content: `${noteMessage.trim()}\n— ${noteName.trim() || "Visitor"} (${noteContact.trim()})`,
+      };
+      const confirmBubble = {
+        id: `a_${Date.now() + 1}`,
+        role: "assistant",
+        content:
+          data.reply ||
+          "Got your message and contact info — I'll read it later and reach back out! 🙌",
+      };
+
+      setMessages((prev) => [...prev, visitorNoteBubble, confirmBubble]);
+      setNoteName("");
+      setNoteContact("");
+      setNoteMessage("");
+      setNoteOpen(false);
+    } catch (err) {
+      setErrorMsg(
+        err.message === "Failed to fetch"
+          ? "Chat server is offline right now — could not save your note."
+          : err.message
+      );
+    } finally {
+      setNoteSaving(false);
+    }
+  };
+
+  const handleStop = () => {
+    controllerRef.current?.abort();
+    setLoading(false);
+  };
+
+  const handleReset = () => {
+    controllerRef.current?.abort();
+    setLoading(false);
+    const nextSessionId = createSessionId();
+    try {
+      window.localStorage.setItem(SESSION_KEY, nextSessionId);
+      window.localStorage.removeItem(MESSAGES_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setSessionId(nextSessionId);
+    setMessages([INITIAL_MESSAGE]);
+    setErrorMsg("");
+    setNoteOpen(false);
+  };
+
+  const showStarterChips = messages.length === 1 && !loading && !noteOpen;
 
   return (
     <section
       id="about"
-      className="py-20 lg:py-32 px-6 lg:px-8 max-w-7xl mx-auto"
+      className="relative py-20 lg:py-28 px-6 sm:px-10 bg-[#040404] text-white border-t border-white/[0.06]"
     >
-      {/* Section Header */}
-      <motion.div
-        ref={ref}
-        initial={{ opacity: 0, y: 30 }}
-        animate={inView ? { opacity: 1, y: 0 } : {}}
-        transition={{ duration: 0.6 }}
-        className="mb-16"
-      >
-        <span className="section-label">Know About Me</span>
-        <h2 className="mt-3 text-4xl md:text-5xl lg:text-6xl font-bold font-display leading-tight">
-          <span className="gradient-text">Full-Stack Developer</span>
-          <br />
-          <span className="text-gray-500 dark:text-white/60 text-2xl md:text-3xl lg:text-4xl">
-            and a little bit of everything
-          </span>
-        </h2>
-      </motion.div>
-
-      {/* ─── Bento Grid ─── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 auto-rows-auto">
-        {/* ── 1. Photo Card (tall, spans 1 col on lg) ── */}
-        <motion.div {...fadeUp(0.1)} className="md:col-span-1 lg:row-span-2">
-          <div className={`${cardBase} flex flex-col items-center justify-center gap-4 !p-4`}>
-            <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden">
-              <img
-                src={kunalImg}
-                alt="Kunal Dhangar"
-                className="w-full h-full object-cover object-top"
-              />
-              {/* Gradient overlay at bottom */}
-              <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-white dark:from-[#0a0a0a] to-transparent" />
-            </div>
-            <div className="text-center w-full">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white font-display">
-                {personalInfo.name}
-              </h3>
-              <p className="text-xs text-accent mt-1">{personalInfo.title}</p>
-              <div className="flex items-center justify-center gap-1.5 mt-2 text-gray-400 dark:text-white/40 text-xs">
-                <MapPin size={12} />
-                {personalInfo.location}
-              </div>
-            </div>
+      <div className="max-w-4xl mx-auto">
+        {/* Minimal Editorial Header */}
+        <div className="mb-8 sm:mb-10">
+          <div className="flex items-center gap-3.5">
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.26em] text-white/60">
+              ASK ME ANYTHING
+            </span>
+            <span className="w-16 h-[1px] bg-white/25" aria-hidden="true" />
           </div>
-        </motion.div>
+          <h2 className="mt-3 font-display text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white">
+            Got questions?{" "}
+            <span className="text-white/55">Just text me directly.</span>
+          </h2>
+        </div>
 
-        {/* ── 2. Bio Card (wide) ── */}
-        <motion.div {...fadeUp(0.15)} className="md:col-span-1 lg:col-span-2">
-          <div className={cardBase}>
-            <div className="flex items-center gap-2 mb-4">
-              <Sparkles size={16} className="text-accent" />
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40">
-                About
-              </h3>
-            </div>
-            <div className="space-y-3">
-              {personalInfo.bio.map((para, i) => (
-                <p
-                  key={i}
-                  className="text-sm lg:text-base text-gray-500 dark:text-white/60 leading-relaxed"
-                >
-                  {para}
+        {/* Chat Container (overflow-visible so PromptBar popups never clip) */}
+        <div className="rounded-2xl border border-white/[0.1] bg-[#0a0a0c] shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
+          {/* Header Bar */}
+          <div className="px-5 py-3.5 rounded-t-2xl border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full overflow-hidden border border-white/20 bg-black shrink-0">
+                <img
+                  src={bnwPortrait}
+                  alt="Kunal Dhangar"
+                  className="w-full h-full object-cover object-top scale-125"
+                />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-sm font-semibold text-white">
+                    Kunal Dhangar
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-emerald-400/90">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Online
+                  </span>
+                </div>
+                <p className="font-mono text-[10.5px] text-white/45 mt-0.5">
+                  {loading ? "typing..." : "Ask anything about me — English or Hinglish"}
                 </p>
-              ))}
-            </div>
-          </div>
-        </motion.div>
-
-        {/* ── 3. Quick Stats Card ── */}
-        <motion.div {...fadeUp(0.2)} className="md:col-span-1 lg:col-span-1">
-          <div className={cardBase}>
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40 mb-4">
-              Quick Info
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="text-center p-3 rounded-xl bg-gray-50 dark:bg-white/[0.03]">
-                <div className="text-xl font-bold text-accent">CS</div>
-                <div className="text-[10px] text-gray-400 dark:text-white/40 mt-1">Student</div>
-              </div>
-              <div className="text-center p-3 rounded-xl bg-gray-50 dark:bg-white/[0.03]">
-                <div className="text-xl font-bold text-gray-900 dark:text-white">Web3</div>
-                <div className="text-[10px] text-gray-400 dark:text-white/40 mt-1">Enthusiast</div>
-              </div>
-              <div className="text-center p-3 rounded-xl bg-gray-50 dark:bg-white/[0.03]">
-                <div className="text-xl font-bold text-gray-900 dark:text-white">
-                  <Code2 size={22} className="mx-auto" />
-                </div>
-                <div className="text-[10px] text-gray-400 dark:text-white/40 mt-1">Full Stack</div>
-              </div>
-              <div className="text-center p-3 rounded-xl bg-gray-50 dark:bg-white/[0.03]">
-                <div className="text-xl font-bold text-green-500">✓</div>
-                <div className="text-[10px] text-gray-400 dark:text-white/40 mt-1">Available</div>
               </div>
             </div>
-          </div>
-        </motion.div>
 
-        {/* ── 4. Social Links Card ── */}
-        <motion.div {...fadeUp(0.25)} className="md:col-span-1 lg:col-span-1">
-          <div className={cardBase}>
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40 mb-4">
-              Connect
-            </h3>
-            <div className="flex flex-col gap-3">
-              <a
-                href={personalInfo.social.linkedin}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-50 dark:bg-white/[0.03] hover:bg-gray-100 dark:hover:bg-white/5 border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/10 text-gray-600 dark:text-white/70 hover:text-gray-900 dark:hover:text-white transition-all text-sm font-medium group"
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setNoteOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer ${
+                  noteOpen
+                    ? "bg-white text-black border-white"
+                    : "bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.1] text-white/75 hover:text-white"
+                }`}
               >
-                <Linkedin size={18} />
-                LinkedIn
-                <ArrowUpRight
-                  size={14}
-                  className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity"
-                />
-              </a>
-              <a
-                href={personalInfo.social.github}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-50 dark:bg-white/[0.03] hover:bg-gray-100 dark:hover:bg-white/5 border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/10 text-gray-600 dark:text-white/70 hover:text-gray-900 dark:hover:text-white transition-all text-sm font-medium group"
-              >
-                <Github size={18} />
-                GitHub
-                <ArrowUpRight
-                  size={14}
-                  className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity"
-                />
-              </a>
-              <a
-                href={personalInfo.social.email}
-                className="flex items-center gap-3 px-4 py-3 rounded-xl bg-gray-50 dark:bg-white/[0.03] hover:bg-gray-100 dark:hover:bg-white/5 border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/10 text-gray-600 dark:text-white/70 hover:text-gray-900 dark:hover:text-white transition-all text-sm font-medium group"
-              >
-                <Mail size={18} />
-                Email
-                <ArrowUpRight
-                  size={14}
-                  className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity"
-                />
-              </a>
-            </div>
-          </div>
-        </motion.div>
+                {noteOpen ? <X size={11} /> : <MessageSquarePlus size={11} />}
+                <span>{noteOpen ? "Back to chat" : "Leave a note"}</span>
+              </button>
 
-        {/* ── 5. Experience Card (wide) ── */}
-        <motion.div {...fadeUp(0.3)} className="md:col-span-2 lg:col-span-2">
-          <div className={cardBase}>
-            <div className="flex items-center gap-2 mb-5">
-              <Briefcase size={16} className="text-accent" />
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40">
-                Experience
-              </h3>
-            </div>
-            <div className="space-y-5">
-              {experience.map((exp) => (
-                <div
-                  key={exp.id}
-                  className="relative pl-4 border-l-2 border-accent/20"
-                >
-                  <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
-                    {exp.role}
-                  </h4>
-                  <p className="text-xs text-accent mt-0.5">{exp.company}</p>
-                  <p className="text-xs text-gray-400 dark:text-white/40 mt-0.5">{exp.period}</p>
-                  <p className="text-xs text-gray-500 dark:text-white/60 mt-2 leading-relaxed">
-                    {exp.description}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </motion.div>
-
-        {/* ── 6. Certificates Card (full width) ── */}
-        <motion.div {...fadeUp(0.35)} className="md:col-span-2 lg:col-span-4">
-          <div className={cardBase}>
-            <div className="flex items-center gap-2 mb-6">
-              <Award size={16} className="text-accent" />
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40">
-                Certificates
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {certificates.map((cert) => (
+              {messages.length > 1 && (
                 <button
-                  key={cert.id}
-                  onClick={() => setSelectedCert(cert)}
-                  className="group relative text-left p-5 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/10 transition-all duration-300 hover:shadow-md hover:-translate-y-0.5"
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] font-mono text-[10px] uppercase tracking-wider text-white/65 hover:text-white transition-colors cursor-pointer"
                 >
-                  {/* Accent top bar */}
+                  <RotateCcw size={11} />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Messages Stream */}
+          <div
+            ref={scrollContainerRef}
+            className="h-[360px] sm:h-[410px] overflow-y-auto p-5 sm:p-6 space-y-4 custom-scrollbar"
+          >
+            {messages.map((msg) => {
+              const isUser = msg.role === "user";
+
+              return (
+                <Motion.div
+                  key={msg.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25 }}
+                  className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                >
                   <div
-                    className="absolute top-0 left-4 right-4 h-[2px] rounded-full opacity-60 group-hover:opacity-100 transition-opacity"
-                    style={{ backgroundColor: cert.color }}
+                    className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      isUser
+                        ? "bg-white text-[#050505] font-medium rounded-br-sm"
+                        : "bg-white/[0.05] border border-white/[0.08] text-white/90 rounded-bl-sm"
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  </div>
+                </Motion.div>
+              );
+            })}
+
+            {/* Minimal starter prompts shown only before conversation begins */}
+            {showStarterChips && (
+              <div className="pt-1 flex flex-wrap gap-2">
+                {STARTER_CHIPS.map((chip) => (
+                  <button
+                    type="button"
+                    key={chip.label}
+                    onClick={() => {
+                      if (chip.openNote) {
+                        setNoteOpen(true);
+                      } else {
+                        sendMessage(chip.query);
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.11] border border-white/[0.1] hover:border-white/30 text-xs text-white/75 hover:text-white transition-all cursor-pointer"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {loading && (
+              <div className="flex items-start">
+                <div className="rounded-2xl rounded-bl-sm bg-white/[0.05] border border-white/[0.08] px-4 py-3 text-white/85">
+                  <LatticeLoader
+                    status={loaderStatus}
+                    label="typing..."
+                    doneLabel="sent"
+                    errorLabel="stopped"
+                    pattern="orbit"
+                    grid={3}
+                    shape="round"
+                    color="#fafafa"
+                    doneColor="#22c55e"
+                    errorColor="#ef4444"
+                    cellSize={5}
+                    gap={2}
+                    fontSize={13}
+                    step={90}
+                    idleOpacity={0.18}
+                    glow={false}
+                    showTimer={false}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Inline "Leave a message with contact info" form */}
+            <AnimatePresence>
+              {noteOpen && (
+                <Motion.form
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.22 }}
+                  onSubmit={handleSaveNote}
+                  className="rounded-2xl border border-white/[0.12] bg-white/[0.03] p-4 sm:p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs sm:text-sm font-medium text-white/90">
+                      Write your message here with your contact info — I&apos;ll read it later.
+                    </p>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={noteName}
+                      onChange={(e) => setNoteName(e.target.value)}
+                      placeholder="Your name (optional)"
+                      maxLength={100}
+                      className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-white/35 outline-none transition-colors"
+                    />
+                    <input
+                      type="text"
+                      value={noteContact}
+                      onChange={(e) => setNoteContact(e.target.value)}
+                      placeholder="Email, phone, or LinkedIn/IG *"
+                      required
+                      maxLength={160}
+                      className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-white/35 outline-none transition-colors"
+                    />
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    value={noteMessage}
+                    onChange={(e) => setNoteMessage(e.target.value)}
+                    placeholder="Write your message for me here..."
+                    required
+                    maxLength={1500}
+                    className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-white/35 outline-none resize-none transition-colors"
                   />
 
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-semibold text-gray-900 dark:text-white truncate">
-                        {cert.title}
-                      </h4>
-                      <p className="text-xs mt-1 font-medium" style={{ color: cert.color }}>
-                        {cert.issuer}
-                      </p>
-                      <p className="text-[11px] text-gray-400 dark:text-white/40 mt-1.5">
-                        {cert.period}
-                      </p>
-                    </div>
-                    <div className="flex-shrink-0 p-2 rounded-lg bg-gray-100 dark:bg-white/[0.05] group-hover:bg-gray-200 dark:group-hover:bg-white/[0.08] transition-colors">
-                      <ExternalLink size={14} className="text-gray-400 dark:text-white/40 group-hover:text-accent transition-colors" />
-                    </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setNoteOpen(false)}
+                      className="px-4 py-2 rounded-full text-xs text-white/60 hover:text-white transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={noteSaving || !noteContact.trim() || !noteMessage.trim()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black hover:bg-neutral-200 disabled:bg-white/20 disabled:text-white/40 text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Send size={12} />
+                      <span>{noteSaving ? "Saving..." : "Send message"}</span>
+                    </button>
                   </div>
+                </Motion.form>
+              )}
+            </AnimatePresence>
 
-                  <div className="mt-3 flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-white/30 group-hover:text-accent/70 transition-colors">
-                    <Award size={11} />
-                    <span>Click to view certificate</span>
-                  </div>
-                </button>
-              ))}
-            </div>
+            {errorMsg && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 font-mono text-xs text-amber-200/90">
+                {errorMsg}
+              </div>
+            )}
           </div>
-        </motion.div>
-      </div>
 
-      {/* Certificate Modal */}
-      <CertificateModal
-        cert={selectedCert}
-        isOpen={!!selectedCert}
-        onClose={() => setSelectedCert(null)}
-      />
+          {/* React Bits PromptBar Composer (Clean, no model/suggestion chrome) */}
+          <div className="px-3 sm:px-5 pb-4 pt-2 border-t border-white/[0.06] bg-white/[0.015] rounded-b-2xl flex justify-center">
+            <PromptBar
+              placeholder="Ask me anything about me (English or Hinglish)..."
+              sources={[]}
+              commands={[]}
+              models={[]}
+              efforts={[]}
+              busy={loading}
+              onSend={sendMessage}
+              onStop={handleStop}
+              onDictate={hasSpeech ? dictateOnce : undefined}
+              background="#141417"
+              color="#fafafa"
+              menuBackground="#16161a"
+              sparkColor="#905bff"
+              sparkBoost={1}
+              width={860}
+              radius={20}
+              maxRows={5}
+            />
+          </div>
+        </div>
+      </div>
     </section>
   );
 };
