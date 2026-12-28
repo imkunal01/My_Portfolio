@@ -63,6 +63,8 @@ const computeTypingTargetMs = (replyText = "", isFollowUpBubble = false) => {
   return Math.min(3600, Math.max(900, 680 + replyText.length * 13 + jitter));
 };
 
+const WAKE_LABELS = ["coming online...", "opening chat...", "reading msg..."];
+
 const waitWithSignal = (ms, signal) =>
   new Promise((resolve, reject) => {
     if (ms <= 0) {
@@ -84,10 +86,37 @@ const waitWithSignal = (ms, signal) =>
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 
+const fetchWithWakeRetry = async (url, options, signal, maxAttempts = 4) => {
+  let lastErr = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    try {
+      const res = await fetch(url, { ...options, signal });
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
+        await waitWithSignal(2400, signal);
+        continue;
+      }
+      return res;
+    } catch (err) {
+      if (err.name === "AbortError") throw err;
+      lastErr = err;
+      if (attempt < maxAttempts - 1) {
+        await waitWithSignal(2400, signal);
+        continue;
+      }
+    }
+  }
+  throw lastErr || new Error("Unable to reach chat server.");
+};
+
 const About = () => {
   const [messages, setMessages] = useState(loadSavedMessages);
   const [loading, setLoading] = useState(false);
-  const [chatPhase, setChatPhase] = useState("idle"); // "idle" | "sent" | "seen" | "typing"
+  const [serverState, setServerState] = useState("waking"); // "waking" | "online" | "offline"
+  const [wakeStep, setWakeStep] = useState(0);
+  const [chatPhase, setChatPhase] = useState("idle"); // "idle" | "sent" | "waking" | "seen" | "typing"
   const [loaderStatus, setLoaderStatus] = useState("working");
   const [errorMsg, setErrorMsg] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -98,6 +127,56 @@ const About = () => {
   const [sessionId, setSessionId] = useState(getOrCreateSessionId);
   const scrollContainerRef = useRef(null);
   const controllerRef = useRef(null);
+  const serverStateRef = useRef("waking");
+
+  useEffect(() => {
+    serverStateRef.current = serverState;
+  }, [serverState]);
+
+  // Silently wake the Render RAG service as soon as the page loads
+  useEffect(() => {
+    let active = true;
+    const ac = new AbortController();
+
+    const prewarm = async () => {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        if (!active || serverStateRef.current === "online") return;
+        try {
+          const res = await fetch(`${RAG_URL}/healthz`, { signal: ac.signal });
+          if (res.ok) {
+            if (active) setServerState("online");
+            return;
+          }
+        } catch (err) {
+          if (err.name === "AbortError") return;
+        }
+        if (attempt < 5) {
+          await waitWithSignal(4500, ac.signal).catch(() => {});
+        }
+      }
+      if (active && serverStateRef.current !== "online") {
+        setServerState("offline");
+      }
+    };
+
+    prewarm();
+    return () => {
+      active = false;
+      ac.abort();
+    };
+  }, []);
+
+  // Cycle realistic status labels cleanly while waiting on a sleeping Render boot
+  useEffect(() => {
+    if (chatPhase !== "waking") {
+      setWakeStep(0);
+      return undefined;
+    }
+    const id = setInterval(() => {
+      setWakeStep((s) => (s + 1) % WAKE_LABELS.length);
+    }, 3200);
+    return () => clearInterval(id);
+  }, [chatPhase]);
 
   useEffect(() => {
     try {
@@ -108,11 +187,12 @@ const About = () => {
   }, [messages]);
 
   useEffect(() => {
-    if (messages.length > 1) return undefined;
+    if (messages.length > 1 || serverState === "offline") return undefined;
     const ac = new AbortController();
     fetch(`${RAG_URL}/api/rag/history/${encodeURIComponent(sessionId)}`, { signal: ac.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        setServerState("online");
         if (!data?.messages?.length) return;
         const hydrated = data.messages.map((turn, idx) => ({
           id: `h_${idx}_${turn.role}`,
@@ -123,7 +203,7 @@ const About = () => {
       })
       .catch(() => {});
     return () => ac.abort();
-  }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionId, serverState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -188,28 +268,55 @@ const About = () => {
     const startedAt = performance.now();
 
     try {
-      const fetchPromise = fetch(`${RAG_URL}/api/rag/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          message: query,
-          session_id: sessionId,
-          history: historyPayload,
-        }),
-      });
-
-      // Natural texting rhythm: Delivered -> Seen checkmarks -> brief pause -> "typing..."
-      await waitWithSignal(220, controller.signal);
-      setMessages((prev) =>
-        prev.map((m) => (m.id === userMsgId ? { ...m, status: "seen" } : m))
+      const wasCold = serverStateRef.current !== "online";
+      const fetchPromise = fetchWithWakeRetry(
+        `${RAG_URL}/api/rag/chat`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: query,
+            session_id: sessionId,
+            history: historyPayload,
+          }),
+        },
+        controller.signal,
+        4
       );
-      setChatPhase("seen");
 
-      await waitWithSignal(430, controller.signal);
-      setChatPhase("typing");
+      if (wasCold) {
+        // Cold-start illusion: Sent -> Coming online / Delivered -> Seen -> Typing
+        await waitWithSignal(650, controller.signal);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === userMsgId ? { ...m, status: "delivered" } : m))
+        );
+        if (serverStateRef.current !== "online") {
+          setChatPhase("waking");
+        }
+      } else {
+        // Warm rhythm: Delivered -> Seen checkmarks -> brief pause -> "typing..."
+        await waitWithSignal(220, controller.signal);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === userMsgId ? { ...m, status: "seen" } : m))
+        );
+        setChatPhase("seen");
+
+        await waitWithSignal(430, controller.signal);
+        setChatPhase("typing");
+      }
 
       const res = await fetchPromise;
+      setServerState("online");
+
+      if (wasCold) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === userMsgId ? { ...m, status: "seen" } : m))
+        );
+        setChatPhase("seen");
+        await waitWithSignal(360, controller.signal);
+        setChatPhase("typing");
+      }
+
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.detail || "Unable to send message right now.");
@@ -229,8 +336,9 @@ const About = () => {
       for (let idx = 0; idx < bubbles.length; idx += 1) {
         const bubbleText = bubbles[idx];
         if (idx === 0) {
+          const minTyping = wasCold ? 900 : computeTypingTargetMs(bubbleText, false);
           const elapsedMs = performance.now() - startedAt;
-          const remainingMs = Math.max(0, computeTypingTargetMs(bubbleText, false) - elapsedMs);
+          const remainingMs = Math.max(0, minTyping - elapsedMs);
           await waitWithSignal(remainingMs, controller.signal);
         } else {
           setLoaderStatus("working");
@@ -258,9 +366,10 @@ const About = () => {
       if (err.name === "AbortError") {
         setErrorMsg("Stopped.");
       } else {
+        setServerState("offline");
         const msg =
           err.message === "Failed to fetch"
-            ? "Chat server is offline right now — start the backend service to chat."
+            ? "Could not connect right now — server might still be waking up, try again in a moment."
             : err.message;
         setErrorMsg(msg);
       }
@@ -281,15 +390,21 @@ const About = () => {
     setNoteSaving(true);
 
     try {
-      const res = await fetch(`${RAG_URL}/api/rag/contact`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: noteName.trim() || "Visitor",
-          contact: noteContact.trim(),
-          message: noteMessage.trim(),
-        }),
-      });
+      const res = await fetchWithWakeRetry(
+        `${RAG_URL}/api/rag/contact`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: noteName.trim() || "Visitor",
+            contact: noteContact.trim(),
+            message: noteMessage.trim(),
+          }),
+        },
+        null,
+        3
+      );
+      setServerState("online");
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -388,15 +503,52 @@ const About = () => {
                   <span className="font-display text-sm font-semibold text-white">
                     Kunal Dhangar
                   </span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-emerald-400/90">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    Online
-                  </span>
+                  <AnimatePresence mode="wait">
+                    {serverState === "online" ? (
+                      <Motion.span
+                        key="online"
+                        initial={{ opacity: 0, scale: 0.92 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.92 }}
+                        transition={{ duration: 0.25 }}
+                        className="inline-flex items-center gap-1.5 font-mono text-[10px] text-emerald-400/90"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Online
+                      </Motion.span>
+                    ) : serverState === "waking" ? (
+                      <Motion.span
+                        key="waking"
+                        initial={{ opacity: 0, scale: 0.92 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.92 }}
+                        transition={{ duration: 0.25 }}
+                        className="inline-flex items-center gap-1.5 font-mono text-[10px] text-amber-300/85"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+                        Coming online
+                      </Motion.span>
+                    ) : (
+                      <Motion.span
+                        key="away"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        className="inline-flex items-center gap-1.5 font-mono text-[10px] text-white/45"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-white/35" />
+                        Last seen recently
+                      </Motion.span>
+                    )}
+                  </AnimatePresence>
                 </div>
                 <p className="font-mono text-[10.5px] text-white/45 mt-0.5">
                   {chatPhase === "typing"
                     ? "typing..."
-                    : "Ask anything about me — English or Hinglish"}
+                    : chatPhase === "waking"
+                      ? WAKE_LABELS[wakeStep]
+                      : serverState === "waking"
+                        ? "grabbing my phone... say hi anytime"
+                        : "Ask anything about me — English or Hinglish"}
                 </p>
               </div>
             </div>
@@ -462,6 +614,8 @@ const About = () => {
                         {isUser &&
                           (msg.status === "seen" ? (
                             <CheckCheck size={12} className="text-sky-600" aria-label="Seen" />
+                          ) : msg.status === "delivered" ? (
+                            <CheckCheck size={12} className="text-black/45" aria-label="Delivered" />
                           ) : (
                             <Check size={12} className="text-black/40" aria-label="Sent" />
                           ))}
@@ -542,18 +696,23 @@ const About = () => {
               </div>
             )}
 
-            {loading && chatPhase === "typing" && (
-              <div className="flex items-start">
+            {loading && (chatPhase === "waking" || chatPhase === "typing") && (
+              <Motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-start"
+              >
                 <div className="rounded-2xl rounded-bl-sm bg-white/[0.05] border border-white/[0.08] px-4 py-3 text-white/85">
                   <LatticeLoader
                     status={loaderStatus}
-                    label="typing..."
+                    label={chatPhase === "waking" ? WAKE_LABELS[wakeStep] : "typing..."}
                     doneLabel="sent"
                     errorLabel="stopped"
-                    pattern="orbit"
+                    pattern={chatPhase === "waking" ? "ripple" : "orbit"}
                     grid={3}
                     shape="round"
-                    color="#fafafa"
+                    color={chatPhase === "waking" ? "#fcd34d" : "#fafafa"}
                     doneColor="#22c55e"
                     errorColor="#ef4444"
                     cellSize={5}
@@ -565,7 +724,7 @@ const About = () => {
                     showTimer={false}
                   />
                 </div>
-              </div>
+              </Motion.div>
             )}
 
             {/* Inline "Leave a message with contact info" form */}

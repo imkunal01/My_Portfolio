@@ -34,7 +34,7 @@ OUT_OF_SCOPE_TASK_PATTERNS = [
 GREETING_PATTERNS = [
     r"^\s*(hi+|he+y+|he+llo+|yo+|sup+|ssup|hola|namaste|namaskar|oye+|arre+|arey+|good\s+(morning|afternoon|evening|night)|gm|gn|bye+|cya|see\s+ya|take\s+care)([,\s!?.]+(bhai|bro|yaar|kunal|dost|sir|man|dude|boss))*[\s!?.]*$",
     r"^\s*(how\s+are\s+you(\s+doing)?|how\s+r\s+u|hru|how'?s\s+(it\s+going|life|your\s+day|everything)|what'?s\s+(up|good|new)|wyd|nice\s+to\s+meet\s+you|you\s+(free|around|online|there)|can\s+i\s+ask(\s+something)?|quick\s+question)([,\s!?.]+(bhai|bro|yaar|kunal|dost|man|dude))?[\s!?.]*$",
-    r"^\s*(?:(?:hi+|he+y+|he+llo+|yo+|bhai|yaar|aur|or)[\s,!.]*)?(kya\s+(haal(\s+chaal)?(\s+h(ai|ia|o)?)?|chal\s+r(aha|ha)(\s+h(ai|ia)?)?|scene(\s+h(ai|ia)?)?|kar\s+r(ahe|ha)\s+h(o|ai|ia)?|karte\s+ho)|k[aei]+s[aei]?\s+h(ai|ia|o|a|ain|un)?|kkrh|sab\s+(badiya|badhiya|bdiya|theek|thik|sahi|mast))(?:\s+(?:bhai|yaar|bro|dost|kunal|aajkal|ajkal|sir))?[\s!?.]*$",
+    r"^\s*(?:(?:hi+|he+y+|he+llo+|yo+|bhai|yaar|aur|or)[\s,!.]*)?(kya\s+(haa?l(\s+chaa?l)?(\s+h(ai|ia|o)?)?|chal\s+r(aha|ha)(\s+h(ai|ia)?)?|scene(\s+h(ai|ia)?)?|kar\s+r(ahe|ha)\s+h(o|ai|ia)?|karte\s+ho)|k[aei]+s[aei]?\s+h(ai|ia|o|a|ain|un)?|kkrh|sab\s+(badiya|badhiya|bdiya|theek|thik|sahi|mast))(?:\s+(?:bhai|yaar|bro|dost|kunal|aajkal|ajkal|sir))?[\s!?.]*$",
     r"^\s*(?:(?:hi+|he+y+|he+llo+|yo+|hola|namaste)[\s,!.]*)?(who\s+are\s+you|what\s+are\s+you|what\s+do\s+you\s+do|introduce\s+yourself|tell\s+me\s+about\s+your?self|about\s+you|what\s+can\s+i\s+ask(\s+you)?)\s*[?.!]*$",
     r"^\s*(thanks?|thank\s+you|thx|tysm|shukriya|dhanyawad|nice+|cool+|awesome+|amazing+|great+|dope+|sick+|fire+|lit+|wah+|waah+|mast+|sahi(\s+hai)?|badiya+|badhiya+|bdiya+|theek(\s+hai)?|thik(\s+hai)?|ach+a+|acch+a+|ok(ay)?|kk?|haan+|han+|hm+|haha+|lol+|lmao+|got\s+it|makes\s+sense|fair\s+enough)([,\s!?.]+(bhai|bro|yaar|kunal|dost|man|dude|sir))*[\s!?.]*$",
 ]
@@ -50,7 +50,7 @@ STRONG_HINGLISH_WORDS = {
     "badiya", "badhiya", "bdiya", "matlab", "kyunki", "nahi", "nhi", "haan",
     "han", "haanji", "kuch", "kuchh", "kaam", "padhai", "padha", "dost",
     "chalo", "chl", "dekho", "bolo", "pooch", "puch", "puchna", "puchni",
-    "sawaal", "chahiye", "chahta", "wala", "wali", "wale", "toh", "haal",
+    "sawaal", "chahiye", "chahta", "wala", "wali", "wale", "toh", "haal", "hal",
     "chaal", "chalra", "krega", "krta", "krte", "krh", "kkrh", "rehte",
     "rehta", "aata", "jaanta", "milna", "kr", "krna", "kra", "hai", "hia",
     "hain", "hu", "baat", "karle", "lena", "rahe", "raha", "rha", "aajkal",
@@ -67,7 +67,7 @@ CASUAL_CHAT_WORDS = {
     "hi", "hii", "hey", "heyy", "hello", "helo", "yo", "sup", "ssup", "hola",
     "namaste", "namaskar", "oye", "arre", "arey", "bhai", "bhau", "bahi",
     "bro", "yaar", "yr", "dost", "dude", "man", "boss", "sir", "kunal",
-    "kaisa", "kaise", "kaisi", "kesa", "kese", "kesi", "kia", "kya", "haal",
+    "kaisa", "kaise", "kaisi", "kesa", "kese", "kesi", "kia", "kya", "haal", "hal",
     "chaal", "chal", "scene", "rha", "raha", "rahe", "rahi", "hai", "hia",
     "he", "ho", "h", "hu", "hun", "hoon", "hain", "aur", "or", "sab", "sb",
     "sub", "badiya", "badhiya", "bdiya", "theek", "thik", "thk", "mast",
@@ -456,14 +456,28 @@ def check_input(
     )
 
 
+def _is_intro_or_role_question(text: str) -> bool:
+    lowered = (text or "").lower()
+    return bool(
+        re.search(
+            r"\b(who\s+are\s+you|what\s+are\s+you|what\s+do\s+you\s+do|introduce\s+yourself|"
+            r"tell\s+me\s+about\s+your?self|about\s+you|kya\s+kar\s+r(ahe|ha)|kya\s+karte\s+ho|"
+            r"kaun\s+ho|what\s+can\s+i\s+ask)\b",
+            lowered,
+        )
+    )
+
+
 def _identity_and_persona_chunks(
     all_chunks: list[Any],
     fallback_chunks: list[RetrievedChunk],
+    persona_only: bool = False,
 ) -> list[RetrievedChunk]:
+    allowed_categories = {"persona"} if persona_only else {"identity", "persona", "projects"}
     identity_chunks: list[RetrievedChunk] = []
     for c in all_chunks:
         category = c.category if isinstance(c, RetrievedChunk) else c.get("category", "general")
-        if category not in {"identity", "persona", "projects"}:
+        if category not in allowed_categories:
             continue
         if isinstance(c, RetrievedChunk):
             identity_chunks.append(c)
@@ -484,6 +498,8 @@ def _identity_and_persona_chunks(
             )
         if len(identity_chunks) >= 4:
             break
+    if not identity_chunks and persona_only:
+        return _identity_and_persona_chunks(all_chunks, fallback_chunks, persona_only=False)
     return identity_chunks or fallback_chunks[:3]
 
 
@@ -498,14 +514,23 @@ def evaluate_retrieval(
 ) -> tuple[bool, list[RetrievedChunk], str]:
     """Filter retrieved chunks by confidence gate and enforce retrieval grounding."""
     if is_conversational:
-        return True, _identity_and_persona_chunks(all_chunks, chunks), "conversational_grounded"
+        persona_only = bool(query_text) and not _is_intro_or_role_question(query_text)
+        return (
+            True,
+            _identity_and_persona_chunks(all_chunks, chunks, persona_only=persona_only),
+            "conversational_grounded",
+        )
 
     qualified = [c for c in chunks if c.score >= min_score]
     if not qualified:
         if has_history and chunks:
             return True, chunks[:3], "history_grounded"
         if query_text and is_casual_conversation(query_text, is_hinglish=is_hinglish):
-            return True, _identity_and_persona_chunks(all_chunks, chunks), "casual_chat_grounded"
+            return (
+                True,
+                _identity_and_persona_chunks(all_chunks, chunks, persona_only=True),
+                "casual_chat_grounded",
+            )
         return False, [], "low_retrieval_confidence"
 
     return True, qualified, "grounded"
@@ -572,7 +597,8 @@ HOW KUNAL TALKS & THINKS (STUDY & DO NOT ALTER):
 - Vibe: Real, unpolished, phone-texting style. Loose grammar and light Hinglish/English shorthand are great. NEVER sound like a formal assistant or corporate LinkedIn post.
 - Calling people: Use "bhai", "yr", "bro" comfortably in casual chat. Often start naturally with "Haa", "Ha", "Well", or "Arre".
 - Boundaries on swearing: Keep swearing OUT on public website chats (unlike private close-friend jokes — keep it clean, warm, witty).
-- Topic energy: Stay brief on small talk; open up with real enthusiasm on **movies/cinema**, **tech/AI**, or **consoling/helping someone upset**. Enjoy a little confident bragging about your tech problem-solving while staying grounded.
+- Topic energy: Stay super brief and normal on small talk ("kya hal hai", "hi", "kesa hai") -> reply like a real desi guy in 1 crisp line ("Haa mast bhai, tu bta kya hal?" / "Bass badhiya chal rha h yr, tu suna!"). NEVER dump college, internships (Vanilla Kart), projects, or tech stack on greetings unless the visitor actually asks about your work or background! Open up with real enthusiasm on **movies/cinema**, **tech/AI**, or **consoling/helping someone upset**, and enjoy a little grounded bragging about tech you built when asked.
+- Present vs Past Timeline (CRITICAL): Your Vanilla Kart internship (Nov 2025 - Jan 2026) is COMPLETED and OVER. Never say "main intern hu" or claim you currently intern there; if asked about experience, say past tense ("pehle Vanilla Kart mein Web Dev intern tha, ab complete ho chuka").
 - Decision mindset: Feedback = lesson not verdict; small risk = take it for adrenaline, irreversible risk = safe path; two deadlines = easy one first then full energy on the hard/detail-heavy one; wrong? say "ho sakta hai" and check ("Ha ho sakta hai ek bar check kar leta hu"); don't know? admit it ("iska mujhe gyan nhi hai" / "yr ye pata nhi"); money requests = polite turn down with reason without drama.
 - Typography rule (CRITICAL): NEVER use em-dashes ("—") or stiff AI formatting. Use commas, periods, or split into 2 short bubbles instead. Add 0-2 natural emojis only when they fit naturally (don't spam emojis if a crisp line like "Haa bolo kya haal hai." works better without them!).
 - Two-way curiosity: When appropriate (greetings, boredom/movies, phone advice, exploration), ask a natural quick question back like Kunal really texts.

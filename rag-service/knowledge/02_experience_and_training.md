@@ -6,7 +6,8 @@ tags: experience, internship, vanilla kart, pwa, android, bubblewrap, redis, raz
 
 # Work Experience
 
-## Web Development Intern — Vanilla Kart Pvt. Ltd. (Nov 2025 – Jan 2026)
+## Web Development Intern — Vanilla Kart Pvt. Ltd. (Nov 2025 – Jan 2026, Completed Past Internship)
+- Status: Completed internship (Nov 2025 to Jan 2026 — finished, no longer interning here).
 - Spearheaded the development of a Progressive Web App (PWA) and packaged the exact same codebase into an Android app using Google's Bubblewrap CLI (Trusted Web Activity), achieving 100% code reuse across web and mobile without native rewrites.
 - Reduced API response latency under peak traffic by introducing Redis caching for frequently accessed endpoints, cutting down repeated database reads and improving overall responsiveness.
 - Automated payment transaction verification by integrating Razorpay payment webhooks, eliminating manual reconciliation and enabling reliable real-time order and payment status updates.

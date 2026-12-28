@@ -57,8 +57,42 @@ def test_recognizes_greetings_in_english_and_hinglish():
     typo_hg = check_input("kesa hia bhai")
     assert typo_hg.allowed and typo_hg.is_conversational and typo_hg.is_hinglish
 
+    hal_hg = check_input("kya hal hai")
+    assert hal_hg.allowed and hal_hg.is_conversational and hal_hg.is_hinglish
+
     proj_hg = check_input("Bhai HireCompass kaise banaya?")
     assert proj_hg.allowed and not proj_hg.is_conversational
+
+
+def test_pure_smalltalk_excludes_work_experience_chunks():
+    exp_chunk = {
+        "chunk_id": "exp1",
+        "source_file": "02_experience_and_training.md",
+        "title": "Work",
+        "section": "Vanilla Kart",
+        "category": "experience",
+        "tags": ["intern"],
+        "content": "Completed Web Development Intern at Vanilla Kart.",
+    }
+    persona_chunk = {
+        "chunk_id": "per1",
+        "source_file": "05_personality_and_curiosity.md",
+        "title": "Persona",
+        "section": "Voice",
+        "category": "persona",
+        "tags": ["hinglish"],
+        "content": "Short casual desi Hinglish texting style.",
+    }
+    ok, selected, _ = evaluate_retrieval(
+        chunks=[],
+        all_chunks=[exp_chunk, persona_chunk],
+        min_score=0.12,
+        is_conversational=True,
+        query_text="kya hal hai",
+        is_hinglish=True,
+    )
+    assert ok
+    assert [c.chunk_id for c in selected] == ["per1"]
 
 
 def test_hinglish_detection_precision():
