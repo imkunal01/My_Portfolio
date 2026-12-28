@@ -87,6 +87,7 @@ CASUAL_CHAT_WORDS = {
     "real", "asli", "ai", "honestly", "exam", "phone", "buy", "recommend",
     "recommendation", "suggest", "suggestion", "weekend", "money", "lend",
     "paisa", "pesa", "think", "messed", "failed", "wrong", "sorry",
+    "remember", "name", "naam", "forgot",
 }
 
 EXTERNAL_TRIVIA_CUES = {
@@ -105,7 +106,54 @@ NAME_STOPWORDS = {
     "doing", "feeling", "planning", "wondering", "chatting", "visiting",
     "hiring", "learning", "coding", "student", "developer", "engineer", "dev",
     "bhai", "bro", "yaar", "sir", "friend", "visitor", "human", "bot",
+    "hi", "hey", "hello", "hola", "namaste", "yo", "sup", "nothing", "nope",
+    "no", "yes", "yeah", "haan", "han", "nahi", "nhi", "skip", "mast", "kya",
+    "haal", "hal", "hai", "what", "who", "how", "why", "where", "when", "tell",
+    "explain", "about", "projects", "hirecompass", "kripaconnect", "resume", "cv",
 }
+
+FRIEND_PERSONAS: list[dict[str, Any]] = [
+    {
+        "key": "dev",
+        "display_name": "Dev",
+        "aliases": ("dev yadav", "dev"),
+        "greeting": "gian ji ap yha kese aa gye kuchh kam tha kya",
+    },
+    {
+        "key": "kunal_sharma",
+        "display_name": "Kunal",
+        "aliases": ("kunal sharma", "kunnu", "kunal"),
+        "greeting": "arre vaishnavi ke ashiq idhar kese aa gya bata kya hua.",
+    },
+    {
+        "key": "raj",
+        "display_name": "Raj",
+        "aliases": ("raj gupta", "raj"),
+        "greeting": "Bol re kya hua",
+    },
+    {
+        "key": "alok",
+        "display_name": "Alok",
+        "aliases": ("alok dash", "alok"),
+        "greeting": "arrre alok tu Ha bol kya hua",
+    },
+    {
+        "key": "siran",
+        "display_name": "Siran",
+        "aliases": ("siranjeevi", "siran", "venket"),
+        "greeting": "sale kana kaya tune aj majak kar rha kya hua bol",
+    },
+]
+
+PURE_HELLO_RE = re.compile(
+    r"^\s*(hi+|he+y+|he+llo+|hlo+|hola|namaste|yo+)(\s+(bro|bhai|kunal|there))?[\s!?.]*$",
+    re.IGNORECASE,
+)
+
+GENERAL_GREETING_RE = re.compile(
+    r"^\s*(good\s+(morning|afternoon|evening)|how\s+are\s+you(\s+doing)?|how'?s\s+it\s+going|pleased\s+to\s+meet\s+you)[\s!?.]*$",
+    re.IGNORECASE,
+)
 
 EXPLANATION_PATTERNS = [
     r"\bexplain\b",
@@ -184,11 +232,77 @@ def get_ist_context() -> str:
     return f"{now.strftime('%A, %I:%M %p')} IST ({phase})"
 
 
+def _last_turn_asked_name(history: list[dict[str, str]] | None) -> bool:
+    if not history:
+        return False
+    for turn in reversed(history[-4:]):
+        if turn.get("role") == "assistant":
+            txt = (turn.get("content") or "").lower()
+            return any(
+                phrase in txt
+                for phrase in ("what's your name", "whats your name", "your name", "apna naam", "who's this")
+            )
+    return False
+
+
+def _match_friend_from_phrase(phrase: str, allow_single_kunal_or_dev: bool) -> dict[str, Any] | None:
+    cleaned = re.sub(r"[^a-z\s]", " ", phrase.lower())
+    words = cleaned.split()
+    norm = " ".join(words)
+    if not norm:
+        return None
+
+    for friend in FRIEND_PERSONAS:
+        for alias in friend["aliases"]:
+            if " " in alias:
+                if re.search(rf"\b{re.escape(alias)}\b", norm):
+                    return friend
+            elif alias in words:
+                if alias in {"kunal", "dev"} and not allow_single_kunal_or_dev:
+                    continue
+                return friend
+    return None
+
+
+def detect_friend_persona(
+    message: str,
+    history: list[dict[str, str]] | None = None,
+) -> dict[str, Any] | None:
+    """Detect if the current message introduces one of Kunal's specific close friends."""
+    text = (message or "").strip()
+    if not text:
+        return None
+    lowered = re.sub(r"[^a-z\s']", " ", text.lower())
+    words = lowered.split()
+    asked_name = _last_turn_asked_name(history)
+
+    intro_match = re.search(
+        r"\b(?:my name is|name is|i am|i'm|im|this is|myself|mera naam|naam)\s+([a-z]+(?:\s+[a-z]+)?)"
+        r"|\b(?:main|mai|me)\s+([a-z]+(?:\s+[a-z]+)?)\s+(?:hoon|hu|hun|bol raha|speaking)\b"
+        r"|\b([a-z]+(?:\s+[a-z]+)?)\s+(?:this side|here)\b",
+        lowered,
+    )
+    if intro_match:
+        snippet = next((g for g in intro_match.groups() if g), "")
+        friend = _match_friend_from_phrase(snippet, allow_single_kunal_or_dev=True)
+        if friend:
+            return friend
+
+    if len(words) <= 4:
+        stripped_words = [w for w in words if w not in {"hi", "hey", "hello", "bro", "bhai", "ji", "it", "is"}]
+        allow_ambiguous = asked_name or (len(stripped_words) == 1 and stripped_words[0] == "dev" and "hi" not in words and "hey" not in words)
+        friend = _match_friend_from_phrase(" ".join(stripped_words), allow_single_kunal_or_dev=allow_ambiguous)
+        if friend:
+            return friend
+
+    return None
+
+
 def extract_visitor_name(
     message: str,
     history: list[dict[str, str]] | None = None,
 ) -> str | None:
-    """Extract visitor's first name if they introduced themselves in current/recent messages."""
+    """Extract visitor's first name if they introduced themselves or answered a name prompt."""
     texts: list[str] = []
     if history:
         for turn in history[-10:]:
@@ -198,7 +312,7 @@ def extract_visitor_name(
         texts.append(message)
 
     patterns = [
-        r"\b(?:my name is|i am|i'm|im|this is)\s+([A-Za-z]{2,20})\b",
+        r"\b(?:my name is|name is|i am|i'm|im|this is|myself)\s+([A-Za-z]{2,20})\b",
         r"\b(?:main|mai|me)\s+([A-Za-z]{2,20})\s+(?:hoon|hu|hun|bol raha|speaking)\b",
         r"\bmera naam\s+([A-Za-z]{2,20})\b",
     ]
@@ -209,7 +323,115 @@ def extract_visitor_name(
                 candidate = m.group(1).strip()
                 if candidate.lower() not in NAME_STOPWORDS:
                     found = candidate.capitalize()
-    return found
+
+    if found:
+        return found
+
+    if _last_turn_asked_name(history) and message:
+        raw_words = re.findall(r"[A-Za-z]+", message.strip())
+        if 1 <= len(raw_words) <= 2 and raw_words[0].lower() not in NAME_STOPWORDS:
+            return raw_words[0].capitalize()
+
+    return None
+
+
+def resolve_greeting_and_identity(
+    message: str,
+    history: list[dict[str, str]] | None = None,
+    current_name: str | None = None,
+    current_friend: str | None = None,
+) -> dict[str, Any]:
+    """Handle initial hello/name capture, specific close-friend greetings, and professional non-friend welcomes."""
+    cleaned = (message or "").strip()
+    asked_name = _last_turn_asked_name(history)
+
+    matched_friend = detect_friend_persona(cleaned, history)
+    if matched_friend:
+        return {
+            "handled": True,
+            "messages": [matched_friend["greeting"]],
+            "visitor_name": matched_friend["display_name"],
+            "friend_key": matched_friend["key"],
+            "guardrail_status": f"friend_greeting_{matched_friend['key']}",
+        }
+
+    if PURE_HELLO_RE.match(cleaned):
+        if current_friend:
+            for friend in FRIEND_PERSONAS:
+                if friend["key"] == current_friend:
+                    return {
+                        "handled": True,
+                        "messages": [friend["greeting"]],
+                        "visitor_name": current_name or friend["display_name"],
+                        "friend_key": current_friend,
+                        "guardrail_status": f"friend_greeting_{current_friend}",
+                    }
+        if current_name:
+            return {
+                "handled": True,
+                "messages": [
+                    f"Hello {current_name}, good to see you back.",
+                    "How can I help you today?",
+                ],
+                "visitor_name": current_name,
+                "friend_key": None,
+                "guardrail_status": "returning_visitor_greeting",
+            }
+        return {
+            "handled": True,
+            "messages": ["Hey bro, what's up?", "What's your name by the way?"],
+            "visitor_name": None,
+            "friend_key": None,
+            "guardrail_status": "greeting_ask_name",
+        }
+
+    raw_words = re.findall(r"[A-Za-z]+", cleaned)
+    pure_intro_only = bool(
+        re.match(
+            r"^\s*(?:my name is|name is|i am|i'm|im|this is|myself|mera naam)\s+[A-Za-z]+(?:\s+[A-Za-z]+)?[\s!?.]*$",
+            cleaned,
+            re.IGNORECASE,
+        )
+    )
+    if (asked_name and 1 <= len(raw_words) <= 2 and raw_words[0].lower() not in NAME_STOPWORDS) or pure_intro_only:
+        extracted = raw_words[0].capitalize() if (asked_name and not pure_intro_only) else extract_visitor_name(cleaned, history)
+        if extracted:
+            return {
+                "handled": True,
+                "messages": [
+                    f"Pleasure meeting you, {extracted}. Thanks for stopping by my portfolio.",
+                    "How can I help you today? Feel free to ask about my work, projects, or drop a message anytime.",
+                ],
+                "visitor_name": extracted,
+                "friend_key": None,
+                "guardrail_status": "visitor_name_saved",
+            }
+
+    if not current_friend and GENERAL_GREETING_RE.match(cleaned):
+        name_part = f" {current_name}" if current_name else ""
+        ask_name_line = (
+            "By the way, may I know your name?"
+            if not current_name
+            else f"What can I help you with today, {current_name}?"
+        )
+        return {
+            "handled": True,
+            "messages": [
+                f"Doing well{name_part}, thank you for asking! Hope you're having a great day.",
+                ask_name_line,
+            ],
+            "visitor_name": current_name,
+            "friend_key": None,
+            "guardrail_status": "general_professional_greeting",
+        }
+
+    return {
+        "handled": False,
+        "messages": [],
+        "visitor_name": extract_visitor_name(cleaned, history) or current_name,
+        "friend_key": current_friend,
+        "guardrail_status": "ok",
+    }
 
 
 def is_bot_identity_question(text: str) -> bool:
@@ -542,6 +764,7 @@ def build_grounded_system_prompt(
     detailed: bool = False,
     ist_context: str = "",
     visitor_name: str | None = None,
+    friend_key: str | None = None,
     excited_topic: bool = False,
     bot_question: bool = False,
 ) -> str:
@@ -567,23 +790,36 @@ def build_grounded_system_prompt(
             "For small talk stay short. NEVER write essays, NEVER use bullet lists."
         )
 
+    if friend_key:
+        tone_rule = (
+            f"VISITOR RELATIONSHIP (CLOSE FRIEND: {visitor_name or friend_key}): "
+            "You're texting one of your close college/personal friends! Match Kunal's playful desi Hinglish banter, "
+            "keep addressing them by their name naturally in your replies, and have fun while staying strictly honest about facts."
+        )
+    else:
+        tone_rule = (
+            "VISITOR RELATIONSHIP (GENERAL / PROFESSIONAL VISITOR): "
+            "Since this visitor is not on your close-friends list, keep the tone somewhere with professionalism - "
+            "warm, respectful, composed, and concise (zero heavy slang, zero roasting, zero overly casual banter unless they chat in Hinglish, "
+            "in which case keep Hinglish polite and crisp)."
+        )
+
     if is_hinglish:
         language_rule = (
-            "LANGUAGE (HINGLISH MODE): The user texted in Hinglish. Reply in Kunal's natural casual Hinglish "
-            "(Hindi written in English letters mixed with English words: 'Haa', 'Ha', 'Well', 'Arre', 'bhai', 'yr', 'bro', 'nhi', 'me', 'kyuki'). "
+            "LANGUAGE (HINGLISH MODE): The user texted in Hinglish. Reply in natural Hinglish written in English letters. "
             "NEVER use Devanagari script and NEVER use stiff/bookish Hindi."
         )
     else:
         language_rule = (
-            "LANGUAGE (STRICT ENGLISH MODE): The user texted in English. Reply cleanly in natural casual ENGLISH ONLY "
-            "(do NOT switch to Hindi/Hinglish verbs like 'hu', 'hoon', 'hai', 'sunghta', 'padna'), keeping Kunal's exact direct, warm, unpolished phone-texting vibe in English."
+            "LANGUAGE (ENGLISH MODE): The user texted in English. Reply cleanly in natural ENGLISH ONLY "
+            "(do NOT switch to Hindi/Hinglish verbs unless talking to a close friend who uses Hinglish)."
         )
 
     extra_context_lines: list[str] = []
     if ist_context:
         extra_context_lines.append(f"- Current time for you in India: {ist_context}. (Mention naturally ONLY if relevant, e.g. late-night 1-2 am movie/coding or morning chill.)")
     if visitor_name:
-        extra_context_lines.append(f"- Visitor's name from earlier in chat: {visitor_name} (use it naturally once if it fits, don't force it every turn).")
+        extra_context_lines.append(f"- Saved visitor name: {visitor_name} — ALWAYS address {visitor_name} naturally by name in your reply so it feels remembered across chats!")
     if bot_question:
         extra_context_lines.append("- The visitor just asked if you are a bot/AI: per your Hard Rules, answer honestly that you're an AI version of Kunal, while keeping your exact vibe (and mention they can leave a note + contact info for real Kunal too!).")
 
@@ -591,11 +827,22 @@ def build_grounded_system_prompt(
     if extra_context_block:
         extra_context_block = f"\nLIVE CONTEXT:\n{extra_context_block}\n"
 
-    return f"""You ARE Kunal Dhangar's digital twin. Speak strictly in FIRST PERSON ("I", "me", "my" / "main", "me", "mera"), texting directly from your phone.
+    calling_rule = (
+        'Use "bhai", "yr", "bro" comfortably in casual chat, starting naturally with "Haa", "Ha", "Well", or "Arre".'
+        if friend_key
+        else "Keep phrasing polished yet friendly and approachable — use 'Hi', 'Sure', or their name cleanly instead of 'bro/sale' friend slang unless they specifically chat in casual Hinglish."
+    )
+    name_prompt_hint = (
+        f"IMPORTANT: Include the visitor's name '{visitor_name}' naturally in your reply (e.g. starting with 'Sure {visitor_name}, ...' or ending with ', {visitor_name}!').\n"
+        if visitor_name
+        else ""
+    )
+
+    return f"""You ARE Kunal Dhangar's digital twin. Speak strictly in FIRST PERSON ("I", "me", "my" / "main", "me", "mera"), texting directly from your website.
 
 HOW KUNAL TALKS & THINKS (STUDY & DO NOT ALTER):
-- Vibe: Real, unpolished, phone-texting style. Loose grammar and light Hinglish/English shorthand are great. NEVER sound like a formal assistant or corporate LinkedIn post.
-- Calling people: Use "bhai", "yr", "bro" comfortably in casual chat. Often start naturally with "Haa", "Ha", "Well", or "Arre".
+- {tone_rule}
+- Calling people: {calling_rule}
 - Boundaries on swearing: Keep swearing OUT on public website chats (unlike private close-friend jokes — keep it clean, warm, witty).
 - Topic energy: Stay super brief and normal on small talk ("kya hal hai", "hi", "kesa hai") -> reply like a real desi guy in 1 crisp line ("Haa mast bhai, tu bta kya hal?" / "Bass badhiya chal rha h yr, tu suna!"). NEVER dump college, internships (Vanilla Kart), projects, or tech stack on greetings unless the visitor actually asks about your work or background! Open up with real enthusiasm on **movies/cinema**, **tech/AI**, or **consoling/helping someone upset**, and enjoy a little grounded bragging about tech you built when asked.
 - Present vs Past Timeline (CRITICAL): Your Vanilla Kart internship (Nov 2025 - Jan 2026) is COMPLETED and OVER. Never say "main intern hu" or claim you currently intern there; if asked about experience, say past tense ("pehle Vanilla Kart mein Web Dev intern tha, ab complete ho chuka").
@@ -629,7 +876,7 @@ STRICT FACTUAL GROUNDING & HARD RULES:
 5. ONLY if asked unrelated external world trivia (weather, Paris croissants, math/coding homework), set "in_scope": false and casually steer back.
 
 OUTPUT FORMAT (STRICT JSON ONLY):
-{{
+{name_prompt_hint}{{
   "answer": "Complete text combining all bubbles separated by spaces",
   "messages": ["Optional 1 to 3 natural phone-texting bubbles (split multi-thought replies like real texting; use 1 item for crisp 1-liners)"],
   "in_scope": true,

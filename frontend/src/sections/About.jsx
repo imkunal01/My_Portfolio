@@ -8,6 +8,16 @@ import bnwPortrait from "../assets/BNW.png";
 const RAG_URL = (import.meta.env.VITE_RAG_URL || "http://localhost:8000").replace(/\/+$/, "");
 const SESSION_KEY = "kunal_chat_session_id";
 const MESSAGES_KEY = "kunal_chat_messages";
+const VISITOR_NAME_KEY = "kunal_chat_visitor_name";
+const FRIEND_KEY_STORAGE = "kunal_chat_friend_key";
+
+const loadSavedString = (key) => {
+  try {
+    return window.localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+};
 
 const formatMsgTime = () =>
   new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -120,7 +130,9 @@ const About = () => {
   const [loaderStatus, setLoaderStatus] = useState("working");
   const [errorMsg, setErrorMsg] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
-  const [noteName, setNoteName] = useState("");
+  const [visitorName, setVisitorName] = useState(() => loadSavedString(VISITOR_NAME_KEY));
+  const [friendKey, setFriendKey] = useState(() => loadSavedString(FRIEND_KEY_STORAGE) || null);
+  const [noteName, setNoteName] = useState(() => loadSavedString(VISITOR_NAME_KEY));
   const [noteContact, setNoteContact] = useState("");
   const [noteMessage, setNoteMessage] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
@@ -128,6 +140,41 @@ const About = () => {
   const scrollContainerRef = useRef(null);
   const controllerRef = useRef(null);
   const serverStateRef = useRef("waking");
+  const loadingRef = useRef(false);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  useEffect(() => {
+    try {
+      if (visitorName) window.localStorage.setItem(VISITOR_NAME_KEY, visitorName);
+      else window.localStorage.removeItem(VISITOR_NAME_KEY);
+
+      if (friendKey) window.localStorage.setItem(FRIEND_KEY_STORAGE, friendKey);
+      else window.localStorage.removeItem(FRIEND_KEY_STORAGE);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [visitorName, friendKey]);
+
+  // Special friend gag for Raj / Raj Gupta: every 10s drop signature line
+  useEffect(() => {
+    if (friendKey !== "raj") return undefined;
+    const id = setInterval(() => {
+      if (document.visibilityState === "hidden" || loadingRef.current) return;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a_raj_${Date.now()}`,
+          role: "assistant",
+          content: "teri beheene ki ... buryaaa.....",
+          time: formatMsgTime(),
+        },
+      ]);
+    }, 10000);
+    return () => clearInterval(id);
+  }, [friendKey]);
 
   useEffect(() => {
     serverStateRef.current = serverState;
@@ -193,6 +240,13 @@ const About = () => {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         setServerState("online");
+        if (data?.visitor_name) {
+          setVisitorName((prev) => prev || data.visitor_name);
+          setNoteName((prev) => prev || data.visitor_name);
+        }
+        if (data?.friend_key) {
+          setFriendKey((prev) => prev || data.friend_key);
+        }
         if (!data?.messages?.length) return;
         const hydrated = data.messages.map((turn, idx) => ({
           id: `h_${idx}_${turn.role}`,
@@ -278,6 +332,8 @@ const About = () => {
             message: query,
             session_id: sessionId,
             history: historyPayload,
+            visitor_name: visitorName || undefined,
+            friend_key: friendKey || undefined,
           }),
         },
         controller.signal,
@@ -323,7 +379,11 @@ const About = () => {
       }
 
       if (data.visitor_name) {
-        setNoteName((prev) => prev || data.visitor_name);
+        setVisitorName(data.visitor_name);
+        setNoteName(data.visitor_name);
+      }
+      if ("friend_key" in data) {
+        setFriendKey(data.friend_key || null);
       }
 
       const rawBubbles =
@@ -454,11 +514,15 @@ const About = () => {
     try {
       window.localStorage.setItem(SESSION_KEY, nextSessionId);
       window.localStorage.removeItem(MESSAGES_KEY);
+      window.localStorage.removeItem(VISITOR_NAME_KEY);
+      window.localStorage.removeItem(FRIEND_KEY_STORAGE);
     } catch {
       // Ignore storage errors
     }
     setSessionId(nextSessionId);
     setMessages([INITIAL_MESSAGE]);
+    setVisitorName("");
+    setFriendKey(null);
     setNoteName("");
     setErrorMsg("");
     setNoteOpen(false);

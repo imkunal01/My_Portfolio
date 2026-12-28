@@ -7,6 +7,7 @@ from app.guardrails import (
     extract_visitor_name,
     is_bot_identity_question,
     is_excited_persona_topic,
+    resolve_greeting_and_identity,
     suggest_contextual_links,
     verify_output,
     wants_full_explanation,
@@ -274,3 +275,56 @@ def test_persona_scenarios_bursts_links_and_name_extraction():
     labels = [l["label"] for l in links]
     assert "See Projects" in labels
     assert "Open Resume PDF" in labels
+
+
+def test_hello_name_capture_and_specific_friend_greetings():
+    hello = resolve_greeting_and_identity("hello", history=[])
+    assert hello["handled"]
+    assert hello["messages"][0].lower().startswith("hey bro")
+    assert "name" in hello["messages"][1].lower()
+
+    asked_hist = [
+        {"role": "user", "content": "hello"},
+        {"role": "assistant", "content": "Hey bro, what's up?\nWhat's your name by the way?"},
+    ]
+
+    friend_cases = [
+        ("dev", "dev", "gian ji ap yha kese aa gye kuchh kam tha kya"),
+        ("dev yadav", "dev", "gian ji ap yha kese aa gye kuchh kam tha kya"),
+        ("kunal", "kunal_sharma", "arre vaishnavi ke ashiq idhar kese aa gya bata kya hua."),
+        ("kunal sharma", "kunal_sharma", "arre vaishnavi ke ashiq idhar kese aa gya bata kya hua."),
+        ("kunnu", "kunal_sharma", "arre vaishnavi ke ashiq idhar kese aa gya bata kya hua."),
+        ("raj", "raj", "Bol re kya hua"),
+        ("raj gupta", "raj", "Bol re kya hua"),
+        ("alok", "alok", "arrre alok tu Ha bol kya hua"),
+        ("alok dash", "alok", "arrre alok tu Ha bol kya hua"),
+        ("siran", "siran", "sale kana kaya tune aj majak kar rha kya hua bol"),
+        ("siranjeevi", "siran", "sale kana kaya tune aj majak kar rha kya hua bol"),
+        ("venket", "siran", "sale kana kaya tune aj majak kar rha kya hua bol"),
+    ]
+    for typed, expected_key, expected_greeting in friend_cases:
+        res = resolve_greeting_and_identity(typed, history=asked_hist)
+        assert res["handled"]
+        assert res["friend_key"] == expected_key
+        assert res["messages"] == [expected_greeting]
+
+    # Non-friend general visitor gets semi-professional welcome and saved name
+    aman = resolve_greeting_and_identity("Aman", history=asked_hist)
+    assert aman["handled"]
+    assert aman["visitor_name"] == "Aman"
+    assert aman["friend_key"] is None
+    assert "Pleasure meeting you, Aman" in aman["messages"][0]
+
+    # Tech phrase "web dev" does NOT falsely trigger Dev's friend greeting
+    tech_q = resolve_greeting_and_identity("tell me about your web dev work", history=[])
+    assert not tech_q["handled"]
+    assert tech_q["friend_key"] is None
+
+    # Semi-professional prompt vs friend prompt
+    pro_prompt = build_grounded_system_prompt([_chunk()], visitor_name="Aman", friend_key=None)
+    assert "professionalism" in pro_prompt.lower()
+    assert "Aman" in pro_prompt
+
+    raj_prompt = build_grounded_system_prompt([_chunk()], visitor_name="Raj", friend_key="raj")
+    assert "CLOSE FRIEND" in raj_prompt
+    assert "Raj" in raj_prompt

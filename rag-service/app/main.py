@@ -22,6 +22,7 @@ from app.guardrails import (
     get_ist_context,
     is_bot_identity_question,
     is_excited_persona_topic,
+    resolve_greeting_and_identity,
     suggest_contextual_links,
     verify_output,
     wants_full_explanation,
@@ -53,6 +54,8 @@ class ChatRequest(BaseModel):
     message: str = Field(..., max_length=1200)
     session_id: str | None = Field(default=None, max_length=100)
     history: list[HistoryTurn] = Field(default_factory=list, max_length=12)
+    visitor_name: str | None = Field(default=None, max_length=64)
+    friend_key: str | None = Field(default=None, max_length=32)
     model: str | None = Field(default=None, max_length=64)
     effort: Literal["Brief", "Balanced", "Deep"] = "Balanced"
 
@@ -343,9 +346,14 @@ async def list_visitor_notes(x_admin_key: str | None = Header(default=None)):
 @app.get("/api/rag/history/{session_id}")
 async def get_chat_history(session_id: str):
     if not db.configured:
-        return {"messages": []}
+        return {"messages": [], "visitor_name": None, "friend_key": None}
     turns = db.get_session_history(session_id=session_id, limit=12)
-    return {"messages": turns}
+    profile = db.get_session_profile(session_id)
+    return {
+        "messages": turns,
+        "visitor_name": profile.get("visitor_name"),
+        "friend_key": profile.get("friend_key"),
+    }
 
 
 @app.post("/api/rag/chat")
@@ -354,6 +362,10 @@ async def chat_with_kunal(req: ChatRequest):
     history_dicts = [t.model_dump() for t in req.history]
     if not history_dicts and req.session_id and db.configured:
         history_dicts = db.get_session_history(req.session_id, limit=settings.max_history_turns)
+
+    stored_profile = db.get_session_profile(req.session_id) if (req.session_id and db.configured) else {}
+    saved_name = (req.visitor_name or "").strip() or stored_profile.get("visitor_name")
+    saved_friend = (req.friend_key or "").strip() or stored_profile.get("friend_key")
 
     # 1. Layer 1 — Input Guardrail (injection, length, Hinglish detection, off-topic tasks)
     input_check = check_input(req.message, history=history_dicts)
@@ -381,7 +393,8 @@ async def chat_with_kunal(req: ChatRequest):
             "reply": input_check.blocked_reply,
             "messages": [input_check.blocked_reply],
             "links": [],
-            "visitor_name": extract_visitor_name(req.message, history_dicts),
+            "visitor_name": saved_name or extract_visitor_name(req.message, history_dicts),
+            "friend_key": saved_friend,
             "in_scope": False,
             "guardrail_status": input_check.reason,
             "latency_ms": latency_ms,
@@ -391,8 +404,9 @@ async def chat_with_kunal(req: ChatRequest):
     inline_contact = extract_inline_contact(req.message)
     if inline_contact and db.configured:
         try:
+            active_name = saved_name or extract_visitor_name(req.message, history_dicts)
             note_id = db.save_contact_message(
-                name="Chat Visitor",
+                name=active_name or "Chat Visitor",
                 contact=inline_contact,
                 message=req.message,
                 source="chat_inline",
@@ -400,15 +414,16 @@ async def chat_with_kunal(req: ChatRequest):
             latency_ms = int((time.perf_counter() - started) * 1000)
             logger.info("Saved inline chat message id=%s contact=%s", note_id, inline_contact)
             confirm = (
-                "Done bhai, tera message aur contact info save kar liya hai! 🙌 Main baad mein padhke khud reply karunga."
+                f"Done{' ' + active_name if active_name else ' bhai'}, tera message aur contact info save kar liya hai! 🙌 Main baad mein padhke khud reply karunga."
                 if input_check.is_hinglish
-                else "Got it, saved your message and contact info! 🙌 I'll read it later and reach back out personally."
+                else f"Got it{', ' + active_name if active_name else ''}, saved your message and contact info! 🙌 I'll read it later and reach back out personally."
             )
             return {
                 "reply": confirm,
                 "messages": [confirm],
                 "links": [],
-                "visitor_name": extract_visitor_name(req.message, history_dicts),
+                "visitor_name": active_name,
+                "friend_key": saved_friend,
                 "in_scope": True,
                 "saved_note": True,
                 "guardrail_status": "contact_saved",
@@ -416,6 +431,44 @@ async def chat_with_kunal(req: ChatRequest):
             }
         except Exception as exc:
             logger.warning("Inline contact save fallback failed: %s", exc)
+
+    # Check Greeting -> Ask Name -> Specific Friend Personas & Semi-Pro Welcome
+    greeting_res = resolve_greeting_and_identity(
+        message=req.message,
+        history=history_dicts,
+        current_name=saved_name,
+        current_friend=saved_friend,
+    )
+    active_name = greeting_res.get("visitor_name") or saved_name
+    active_friend = greeting_res.get("friend_key")
+    if req.session_id and db.configured and (active_name or active_friend):
+        db.save_session_profile(req.session_id, visitor_name=active_name, friend_key=active_friend)
+
+    if greeting_res.get("handled"):
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        reply_msgs = greeting_res["messages"]
+        combined_reply = "\n".join(reply_msgs)
+        db.log_chat(
+            {
+                "session_id": req.session_id,
+                "question": req.message[:400],
+                "answer": combined_reply,
+                "in_scope": True,
+                "guardrail_status": greeting_res["guardrail_status"],
+                "top_score": 1.0,
+                "latency_ms": latency_ms,
+            }
+        )
+        return {
+            "reply": combined_reply,
+            "messages": reply_msgs,
+            "links": [],
+            "visitor_name": active_name,
+            "friend_key": active_friend,
+            "in_scope": True,
+            "guardrail_status": greeting_res["guardrail_status"],
+            "latency_ms": latency_ms,
+        }
 
     # 2. Load indexed chunks from MongoDB
     try:
@@ -488,7 +541,8 @@ async def chat_with_kunal(req: ChatRequest):
             "reply": boundary_reply,
             "messages": [boundary_reply],
             "links": [{"label": "Leave a note", "action": "open_note"}],
-            "visitor_name": extract_visitor_name(req.message, history_dicts),
+            "visitor_name": active_name,
+            "friend_key": active_friend,
             "in_scope": False,
             "guardrail_status": gate_reason,
             "latency_ms": latency_ms,
@@ -496,7 +550,6 @@ async def chat_with_kunal(req: ChatRequest):
 
     # 5. Layer 3 — Grounded Groq Generation (Kunal's persona + IST awareness + multi-bubble support)
     detailed = wants_full_explanation(req.message) or req.effort == "Deep"
-    visitor_name = extract_visitor_name(req.message, history_dicts)
     excited_topic = is_excited_persona_topic(req.message)
     bot_question = is_bot_identity_question(req.message)
     system_prompt = build_grounded_system_prompt(
@@ -504,7 +557,8 @@ async def chat_with_kunal(req: ChatRequest):
         is_hinglish=input_check.is_hinglish,
         detailed=detailed,
         ist_context=get_ist_context(),
-        visitor_name=visitor_name,
+        visitor_name=active_name,
+        friend_key=active_friend,
         excited_topic=excited_topic,
         bot_question=bot_question,
     )
@@ -567,7 +621,8 @@ async def chat_with_kunal(req: ChatRequest):
         "reply": verified.reply,
         "messages": verified.messages,
         "links": links,
-        "visitor_name": visitor_name,
+        "visitor_name": active_name,
+        "friend_key": active_friend,
         "in_scope": verified.in_scope,
         "guardrail_status": verified.guardrail_status,
         "latency_ms": latency_ms,

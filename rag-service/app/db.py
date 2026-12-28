@@ -42,6 +42,7 @@ class RagDatabase:
             db.rag_chunks.create_index("category")
             db.rag_chat_logs.create_index("created_at")
             db.rag_chat_logs.create_index("session_id")
+            db.chat_profiles.create_index("session_id", unique=True)
             db.visitor_messages.create_index("created_at")
         return self._client[self.db_name]
 
@@ -226,6 +227,43 @@ class RagDatabase:
         except PyMongoError as exc:
             logger.warning("Failed reading session history: %s", exc)
             return []
+
+    def save_session_profile(
+        self,
+        session_id: str | None,
+        visitor_name: str | None = None,
+        friend_key: str | None = None,
+    ) -> None:
+        if not self.configured or not session_id or (not visitor_name and not friend_key):
+            return
+        try:
+            db = self._get_db()
+            update_fields: dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+            if visitor_name:
+                update_fields["visitor_name"] = visitor_name
+            if friend_key is not None:
+                update_fields["friend_key"] = friend_key
+            db.chat_profiles.update_one(
+                {"session_id": session_id},
+                {"$set": update_fields, "$setOnInsert": {"session_id": session_id}},
+                upsert=True,
+            )
+        except PyMongoError as exc:
+            logger.warning("Failed saving session profile: %s", exc)
+
+    def get_session_profile(self, session_id: str | None) -> dict[str, Any]:
+        if not self.configured or not session_id:
+            return {}
+        try:
+            db = self._get_db()
+            doc = db.chat_profiles.find_one(
+                {"session_id": session_id},
+                {"_id": 0, "visitor_name": 1, "friend_key": 1},
+            )
+            return doc or {}
+        except PyMongoError as exc:
+            logger.warning("Failed reading session profile: %s", exc)
+            return {}
 
     def save_contact_message(
         self,

@@ -28,6 +28,7 @@ class FakeDb:
         self._chunks_count = chunks_count
         self.saved_notes = []
         self.history = {}
+        self.profiles = {}
 
     def ping(self):
         return self.connected
@@ -59,6 +60,18 @@ class FakeDb:
     def get_session_history(self, session_id, limit=10):
         turns = self.history.get(session_id, [])
         return turns[-(limit * 2) :]
+
+    def save_session_profile(self, session_id, visitor_name=None, friend_key=None):
+        if not session_id:
+            return
+        prof = self.profiles.setdefault(session_id, {})
+        if visitor_name:
+            prof["visitor_name"] = visitor_name
+        if friend_key is not None:
+            prof["friend_key"] = friend_key
+
+    def get_session_profile(self, session_id):
+        return self.profiles.get(session_id, {})
 
     def save_contact_message(self, name, contact, message, source="portfolio_chat"):
         self.saved_notes.append({"name": name, "contact": contact, "message": message, "source": source})
