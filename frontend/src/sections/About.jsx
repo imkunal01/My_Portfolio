@@ -140,11 +140,6 @@ const About = () => {
   const scrollContainerRef = useRef(null);
   const controllerRef = useRef(null);
   const serverStateRef = useRef("waking");
-  const loadingRef = useRef(false);
-
-  useEffect(() => {
-    loadingRef.current = loading;
-  }, [loading]);
 
   useEffect(() => {
     try {
@@ -157,24 +152,6 @@ const About = () => {
       // Ignore storage errors
     }
   }, [visitorName, friendKey]);
-
-  // Special friend gag for Raj / Raj Gupta: every 10s drop signature line
-  useEffect(() => {
-    if (friendKey !== "raj") return undefined;
-    const id = setInterval(() => {
-      if (document.visibilityState === "hidden" || loadingRef.current) return;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_raj_${Date.now()}`,
-          role: "assistant",
-          content: "teri beheene ki ... buryaaa.....",
-          time: formatMsgTime(),
-        },
-      ]);
-    }, 10000);
-    return () => clearInterval(id);
-  }, [friendKey]);
 
   useEffect(() => {
     serverStateRef.current = serverState;
