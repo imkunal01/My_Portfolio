@@ -1,9 +1,32 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { motion as Motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, Check, CheckCheck, MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
+import { motion as Motion, AnimatePresence, useInView } from "framer-motion";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BatteryCharging,
+  Check,
+  CheckCheck,
+  FileText,
+  FolderGit2,
+  Github,
+  Mail,
+  MessageCircle,
+  MessageSquarePlus,
+  RotateCcw,
+  Send,
+  Signal,
+  Wifi,
+  X,
+} from "lucide-react";
 import PromptBar from "../components/PromptBar";
 import LatticeLoader from "../components/LatticeLoader";
 import bnwPortrait from "../assets/BNW.png";
+
+const formatPhoneClock = () =>
+  new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+const formatPhoneDate = () =>
+  new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
 const RAG_URL = (import.meta.env.VITE_RAG_URL || "http://localhost:8000").replace(/\/+$/, "");
 const SESSION_KEY = "kunal_chat_session_id";
@@ -130,6 +153,10 @@ const About = () => {
   const [loaderStatus, setLoaderStatus] = useState("working");
   const [errorMsg, setErrorMsg] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
+  const [appOpen, setAppOpen] = useState(false);
+  const [notifVisible, setNotifVisible] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(1);
+  const [phoneClock, setPhoneClock] = useState(formatPhoneClock);
   const [visitorName, setVisitorName] = useState(() => loadSavedString(VISITOR_NAME_KEY));
   const [friendKey, setFriendKey] = useState(() => loadSavedString(FRIEND_KEY_STORAGE) || null);
   const [noteName, setNoteName] = useState(() => loadSavedString(VISITOR_NAME_KEY));
@@ -137,9 +164,28 @@ const About = () => {
   const [noteMessage, setNoteMessage] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
   const [sessionId, setSessionId] = useState(getOrCreateSessionId);
+  const sectionRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const controllerRef = useRef(null);
   const serverStateRef = useRef("waking");
+  const isPhoneInView = useInView(sectionRef, { once: true, amount: 0.25 });
+
+  useEffect(() => {
+    const id = setInterval(() => setPhoneClock(formatPhoneClock()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!isPhoneInView || appOpen) return undefined;
+    const timer = setTimeout(() => setNotifVisible(true), 420);
+    return () => clearTimeout(timer);
+  }, [isPhoneInView, appOpen]);
+
+  const openChatApp = useCallback((withNote = false) => {
+    setAppOpen(true);
+    setUnreadCount(0);
+    if (withNote) setNoteOpen(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -506,364 +552,711 @@ const About = () => {
   };
 
   const showStarterChips = messages.length === 1 && !loading && !noteOpen;
+  const latestPreview =
+    messages.length > 1
+      ? messages[messages.length - 1]?.content
+      : "Hii me Kunal 👋 text me here — English ya Hinglish, ya drop a note!";
+
+  const presenceBadge = (
+    <AnimatePresence mode="wait">
+      {serverState === "online" ? (
+        <Motion.span
+          key="online"
+          initial={{ opacity: 0, scale: 0.92 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.92 }}
+          transition={{ duration: 0.25 }}
+          className="inline-flex items-center gap-1.5 font-mono text-[10px] text-emerald-400/95"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          Online
+        </Motion.span>
+      ) : serverState === "waking" ? (
+        <Motion.span
+          key="waking"
+          initial={{ opacity: 0, scale: 0.92 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.92 }}
+          transition={{ duration: 0.25 }}
+          className="inline-flex items-center gap-1.5 font-mono text-[10px] text-amber-300/90"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
+          Coming online
+        </Motion.span>
+      ) : (
+        <Motion.span
+          key="away"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="inline-flex items-center gap-1.5 font-mono text-[10px] text-white/45"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-white/35" />
+          Last seen recently
+        </Motion.span>
+      )}
+    </AnimatePresence>
+  );
 
   return (
     <section
+      ref={sectionRef}
       id="about"
-      className="relative py-20 lg:py-28 px-6 sm:px-10 bg-[#040404] text-white border-t border-white/[0.06]"
+      className="relative py-20 lg:py-28 px-4 sm:px-10 bg-[#040404] text-white border-t border-white/[0.06]"
     >
-      <div className="max-w-4xl mx-auto">
-        {/* Minimal Editorial Header */}
-        <div className="mb-8 sm:mb-10">
-          <div className="flex items-center gap-3.5">
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.26em] text-white/60">
-              ASK ME ANYTHING
-            </span>
-            <span className="w-16 h-[1px] bg-white/25" aria-hidden="true" />
+      <div className="max-w-6xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        {/* Left Editorial Column */}
+        <div className="lg:col-span-5 space-y-6">
+          <div>
+            <div className="flex items-center gap-3.5">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.26em] text-white/60">
+                ASK ME ANYTHING
+              </span>
+              <span className="w-16 h-[1px] bg-white/25" aria-hidden="true" />
+            </div>
+            <h2 className="mt-3 font-display text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white">
+              Got questions?{" "}
+              <span className="text-white/55">Just text my phone.</span>
+            </h2>
+            <p className="mt-4 text-sm sm:text-base text-white/60 leading-relaxed">
+              Tap the incoming message or the <span className="text-white/90 font-medium">Kunal</span> app icon on the phone screen to jump straight into chat — English or Hinglish.
+            </p>
           </div>
-          <h2 className="mt-3 font-display text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white">
-            Got questions?{" "}
-            <span className="text-white/55">Just text me directly.</span>
-          </h2>
-        </div>
 
-        {/* Chat Container (overflow-visible so PromptBar popups never clip) */}
-        <div className="rounded-2xl border border-white/[0.1] bg-[#0a0a0c] shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
-          {/* Header Bar */}
-          <div className="px-5 py-3.5 rounded-t-2xl border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full overflow-hidden border border-white/20 bg-black shrink-0">
-                <img
-                  src={bnwPortrait}
-                  alt="Kunal Dhangar"
-                  className="w-full h-full object-cover object-top scale-125"
-                />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-display text-sm font-semibold text-white">
-                    Kunal Dhangar
-                  </span>
-                  <AnimatePresence mode="wait">
-                    {serverState === "online" ? (
-                      <Motion.span
-                        key="online"
-                        initial={{ opacity: 0, scale: 0.92 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.92 }}
-                        transition={{ duration: 0.25 }}
-                        className="inline-flex items-center gap-1.5 font-mono text-[10px] text-emerald-400/90"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        Online
-                      </Motion.span>
-                    ) : serverState === "waking" ? (
-                      <Motion.span
-                        key="waking"
-                        initial={{ opacity: 0, scale: 0.92 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.92 }}
-                        transition={{ duration: 0.25 }}
-                        className="inline-flex items-center gap-1.5 font-mono text-[10px] text-amber-300/85"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping" />
-                        Coming online
-                      </Motion.span>
-                    ) : (
-                      <Motion.span
-                        key="away"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className="inline-flex items-center gap-1.5 font-mono text-[10px] text-white/45"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-white/35" />
-                        Last seen recently
-                      </Motion.span>
-                    )}
-                  </AnimatePresence>
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0a0a0c] p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full overflow-hidden border border-white/20 bg-black shrink-0">
+                  <img
+                    src={bnwPortrait}
+                    alt="Kunal Dhangar"
+                    className="w-full h-full object-cover object-top scale-125"
+                  />
                 </div>
-                <p className="font-mono text-[10.5px] text-white/45 mt-0.5">
-                  {chatPhase === "typing"
-                    ? "typing..."
-                    : chatPhase === "waking"
-                      ? WAKE_LABELS[wakeStep]
-                      : serverState === "waking"
-                        ? "grabbing my phone... say hi anytime"
-                        : "Ask anything about me — English or Hinglish"}
-                </p>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-display text-sm font-semibold text-white">
+                      Kunal&apos;s Phone
+                    </span>
+                    {presenceBadge}
+                  </div>
+                  <p className="font-mono text-[11px] text-white/45 mt-0.5">
+                    {visitorName
+                      ? `Remembering you as ${visitorName}`
+                      : appOpen
+                        ? "Chat open — tap ← inside to view Android screen"
+                        : unreadCount > 0
+                          ? "1 new message notification waiting"
+                          : "Tap app icon to resume chat"}
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setNoteOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer ${
-                  noteOpen
-                    ? "bg-white text-black border-white"
-                    : "bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.1] text-white/75 hover:text-white"
-                }`}
-              >
-                {noteOpen ? <X size={11} /> : <MessageSquarePlus size={11} />}
-                <span>{noteOpen ? "Back to chat" : "Leave a note"}</span>
-              </button>
-
-              {messages.length > 1 && (
+            <div className="flex flex-wrap gap-2.5">
+              {!appOpen ? (
                 <button
                   type="button"
-                  onClick={handleReset}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] font-mono text-[10px] uppercase tracking-wider text-white/65 hover:text-white transition-colors cursor-pointer"
+                  onClick={() => openChatApp(false)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white text-black hover:bg-neutral-200 font-mono text-[11px] uppercase tracking-wider font-semibold transition-colors cursor-pointer"
                 >
-                  <RotateCcw size={11} />
-                  <span className="hidden sm:inline">Reset</span>
+                  <MessageCircle size={13} />
+                  <span>Open Chat App</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAppOpen(false)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] font-mono text-[11px] uppercase tracking-wider text-white transition-colors cursor-pointer"
+                >
+                  <ArrowLeft size={13} />
+                  <span>Home Screen</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => openChatApp(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.1] font-mono text-[11px] uppercase tracking-wider text-white/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <MessageSquarePlus size={13} />
+                <span>Leave a note</span>
+              </button>
             </div>
           </div>
+        </div>
 
-          {/* Messages Stream */}
-          <div
-            ref={scrollContainerRef}
-            className="h-[360px] sm:h-[410px] overflow-y-auto p-5 sm:p-6 space-y-4 custom-scrollbar"
-          >
-            {messages.map((msg) => {
-              const isUser = msg.role === "user";
+        {/* Right Interactive Android Phone Chassis (Sleek 9:19 flagship ratio) */}
+        <div className="lg:col-span-7 flex justify-center">
+          <div className="relative w-full max-w-[298px] sm:max-w-[312px]">
+            {/* Realistic Android side hardware buttons */}
+            <span
+              aria-hidden="true"
+              className="hidden sm:block absolute -right-[2.5px] top-24 w-[2.5px] h-12 rounded-r bg-zinc-600/80"
+            />
+            <span
+              aria-hidden="true"
+              className="hidden sm:block absolute -right-[2.5px] top-40 w-[2.5px] h-8 rounded-r bg-zinc-600/80"
+            />
 
-              return (
-                <Motion.div
-                  key={msg.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25 }}
-                  className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
-                >
-                  <div
-                    className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                      isUser
-                        ? "bg-white text-[#050505] font-medium rounded-br-sm"
-                        : "bg-white/[0.05] border border-white/[0.08] text-white/90 rounded-bl-sm"
-                    }`}
-                  >
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                    {(msg.time || (isUser && msg.status)) && (
-                      <div
-                        className={`mt-1.5 flex items-center gap-1 font-mono text-[10px] ${
-                          isUser ? "justify-end text-black/45" : "justify-start text-white/35"
-                        }`}
-                      >
-                        {msg.time && <span>{msg.time}</span>}
-                        {isUser &&
-                          (msg.status === "seen" ? (
-                            <CheckCheck size={12} className="text-sky-600" aria-label="Seen" />
-                          ) : msg.status === "delivered" ? (
-                            <CheckCheck size={12} className="text-black/45" aria-label="Delivered" />
-                          ) : (
-                            <Check size={12} className="text-black/40" aria-label="Sent" />
-                          ))}
-                      </div>
+            {/* Titanium Gunmetal Outer Bezel */}
+            <div className="rounded-[40px] p-[5px] sm:p-[6px] bg-gradient-to-b from-zinc-600/50 via-zinc-900 to-zinc-800/80 shadow-[0_28px_80px_rgba(0,0,0,0.88)] border border-white/15">
+              {/* Inner AMOLED Display */}
+              <div className="relative rounded-[34px] bg-[#060608] border border-white/[0.08] overflow-hidden flex flex-col h-[595px] sm:h-[630px]">
+                {/* Ambient Monochrome Wallpaper Glow */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_18%,rgba(144,91,255,0.12),transparent_52%),radial-gradient(circle_at_80%_80%,rgba(255,255,255,0.04),transparent_48%)]"
+                />
+
+                {/* Persistent Android Top Status Bar + Punch-hole Camera */}
+                <div className="relative z-20 px-5 pt-2.5 pb-1.5 flex items-center justify-between text-[10px] font-mono text-white/85 shrink-0 select-none">
+                  <div className="flex items-center gap-1.5 min-w-[50px]">
+                    <span className="font-semibold tracking-tight">{phoneClock}</span>
+                    {!appOpen && unreadCount > 0 && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     )}
                   </div>
 
-                  {!isUser && Array.isArray(msg.links) && msg.links.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {msg.links.map((link) => {
-                        if (link.action === "open_note") {
-                          return (
-                            <button
-                              key={link.label}
+                  {/* Android Front Punch-hole Camera */}
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full bg-black ring-1 ring-white/15 shadow-inner"
+                  />
+
+                  <div className="flex items-center gap-1 text-white/75 min-w-[50px] justify-end">
+                    <Signal size={10} />
+                    <Wifi size={10} />
+                    <BatteryCharging size={12} className="text-emerald-400/85" />
+                  </div>
+                </div>
+
+                {/* Screen Viewport: Android OS Homescreen <-> Chat App */}
+                <AnimatePresence mode="wait">
+                  {!appOpen ? (
+                    <Motion.div
+                      key="android-home"
+                      initial={{ opacity: 0, scale: 0.97 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 1.04 }}
+                      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                      className="relative z-10 flex-1 flex flex-col justify-between px-3.5 pt-1.5 pb-2.5 min-h-0"
+                    >
+                      {/* Top Android Notification Area + Clock Widget */}
+                      <div className="space-y-3">
+                        {/* Android Heads-up Push Notification */}
+                        <AnimatePresence>
+                          {notifVisible && (
+                            <Motion.button
                               type="button"
-                              onClick={() => setNoteOpen(true)}
-                              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[11px] text-white/80 hover:text-white transition-colors cursor-pointer"
+                              onClick={() => openChatApp(false)}
+                              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              exit={{ opacity: 0, y: -12, scale: 0.96 }}
+                              whileHover={{ scale: 1.015 }}
+                              whileTap={{ scale: 0.98 }}
+                              transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                              className="w-full text-left rounded-[18px] bg-[#141418]/95 backdrop-blur-xl border border-white/15 hover:border-white/30 p-3 shadow-[0_12px_32px_rgba(0,0,0,0.65)] transition-colors cursor-pointer"
                             >
-                              <MessageSquarePlus size={11} />
-                              <span>{link.label}</span>
-                            </button>
-                          );
-                        }
-                        if (!link.external && link.url?.startsWith("#")) {
-                          return (
-                            <a
-                              key={link.label}
-                              href={link.url}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                document.querySelector(link.url)?.scrollIntoView({ behavior: "smooth" });
-                              }}
-                              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[11px] text-white/80 hover:text-white transition-colors"
-                            >
-                              <span>{link.label}</span>
-                              <ArrowUpRight size={11} />
-                            </a>
-                          );
-                        }
-                        return (
-                          <a
-                            key={link.label}
-                            href={link.url}
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="w-3.5 h-3.5 rounded bg-white text-black grid place-items-center">
+                                    <MessageCircle size={9} />
+                                  </span>
+                                  <span className="font-mono text-[9.5px] text-white/65">
+                                    Kunal Chat · now
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[9px] uppercase tracking-wider text-emerald-400">
+                                  Tap
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-full overflow-hidden border border-white/20 bg-black shrink-0">
+                                  <img
+                                    src={bnwPortrait}
+                                    alt="Kunal notification"
+                                    className="w-full h-full object-cover object-top scale-125"
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[11.5px] font-semibold text-white">
+                                    Kunal Dhangar
+                                  </p>
+                                  <p className="text-[11px] text-white/75 line-clamp-2 leading-snug mt-0.5">
+                                    {latestPreview}
+                                  </p>
+                                </div>
+                              </div>
+                            </Motion.button>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Clean Android Lock/Home Clock & Presence Widget */}
+                        <div className="px-2 pt-2 pb-0.5 text-center">
+                          <div className="font-display text-4xl font-semibold tracking-tight text-white/95">
+                            {phoneClock}
+                          </div>
+                          <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.2em] text-white/45">
+                            {formatPhoneDate()} · INDIA
+                          </p>
+                          <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.09]">
+                            {presenceBadge}
+                          </div>
+                        </div>
+
+                        {/* Android App Grid */}
+                        <div className="pt-3 px-1 grid grid-cols-4 gap-2.5">
+                          {/* Primary Kunal Chat App Icon with Unread Badge */}
+                          <Motion.button
+                            type="button"
+                            onClick={() => openChatApp(false)}
+                            whileHover={{ y: -3, scale: 1.06 }}
+                            whileTap={{ scale: 0.94 }}
+                            className="group flex flex-col items-center gap-1.5 cursor-pointer"
+                          >
+                            <div className="relative w-12 h-12 rounded-[15px] p-[1.5px] bg-gradient-to-br from-white via-white/70 to-[#905bff] shadow-[0_8px_24px_rgba(144,91,255,0.28)] group-hover:shadow-[0_10px_28px_rgba(255,255,255,0.22)] transition-shadow">
+                              <div className="w-full h-full rounded-[13px] overflow-hidden bg-black relative">
+                                <img
+                                  src={bnwPortrait}
+                                  alt="Open Kunal Chat"
+                                  className="w-full h-full object-cover object-top scale-125"
+                                />
+                                <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-white text-black grid place-items-center shadow">
+                                  <MessageCircle size={8} />
+                                </span>
+                              </div>
+                              {unreadCount > 0 && (
+                                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-emerald-400 text-black font-mono text-[9px] font-bold grid place-items-center shadow-md ring-2 ring-[#060608]">
+                                  {unreadCount}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] font-medium text-white/90">
+                              Kunal
+                            </span>
+                          </Motion.button>
+
+                          {/* Leave Note App Icon */}
+                          <Motion.button
+                            type="button"
+                            onClick={() => openChatApp(true)}
+                            whileHover={{ y: -3, scale: 1.06 }}
+                            whileTap={{ scale: 0.94 }}
+                            className="flex flex-col items-center gap-1.5 cursor-pointer"
+                          >
+                            <div className="w-12 h-12 rounded-[15px] bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] grid place-items-center text-white transition-colors">
+                              <MessageSquarePlus size={19} />
+                            </div>
+                            <span className="text-[10px] text-white/70">Note</span>
+                          </Motion.button>
+
+                          {/* Resume PDF App Icon */}
+                          <Motion.a
+                            href="/Kunal_Resume_FSAI.pdf"
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[11px] text-white/80 hover:text-white transition-colors"
+                            whileHover={{ y: -3, scale: 1.06 }}
+                            whileTap={{ scale: 0.94 }}
+                            className="flex flex-col items-center gap-1.5"
                           >
-                            <span>{link.label}</span>
-                            <ArrowUpRight size={11} />
+                            <div className="w-12 h-12 rounded-[15px] bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] grid place-items-center text-white transition-colors">
+                              <FileText size={19} />
+                            </div>
+                            <span className="text-[10px] text-white/70">Resume</span>
+                          </Motion.a>
+
+                          {/* Projects Shortcut App Icon */}
+                          <Motion.a
+                            href="#projects"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              document.querySelector("#projects")?.scrollIntoView({ behavior: "smooth" });
+                            }}
+                            whileHover={{ y: -3, scale: 1.06 }}
+                            whileTap={{ scale: 0.94 }}
+                            className="flex flex-col items-center gap-1.5"
+                          >
+                            <div className="w-12 h-12 rounded-[15px] bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] grid place-items-center text-white transition-colors">
+                              <FolderGit2 size={19} />
+                            </div>
+                            <span className="text-[10px] text-white/70">Projects</span>
+                          </Motion.a>
+                        </div>
+                      </div>
+
+                      {/* Bottom Android Dock + Gesture Pill */}
+                      <div className="space-y-2.5">
+                        <div className="rounded-[22px] bg-white/[0.05] border border-white/[0.09] backdrop-blur-md px-3 py-2 flex items-center justify-around">
+                          <a
+                            href="#contact"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              document.querySelector("#contact")?.scrollIntoView({ behavior: "smooth" });
+                            }}
+                            aria-label="Contact section"
+                            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] grid place-items-center text-white/80 hover:text-white transition-colors"
+                          >
+                            <Mail size={16} />
                           </a>
-                        );
-                      })}
-                    </div>
+                          <button
+                            type="button"
+                            onClick={() => openChatApp(false)}
+                            aria-label="Open Kunal Chat"
+                            className="relative w-10 h-10 rounded-xl bg-white text-black hover:bg-neutral-200 grid place-items-center shadow transition-colors cursor-pointer"
+                          >
+                            <MessageCircle size={18} />
+                            {unreadCount > 0 && (
+                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#060608]" />
+                            )}
+                          </button>
+                          <a
+                            href="https://github.com/imkunal01"
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label="GitHub profile"
+                            className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] grid place-items-center text-white/80 hover:text-white transition-colors"
+                          >
+                            <Github size={16} />
+                          </a>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openChatApp(false)}
+                          aria-label="Open Kunal Chat"
+                          className="block mx-auto w-24 h-1 rounded-full bg-white/30 hover:bg-white/60 transition-colors cursor-pointer"
+                        />
+                      </div>
+                    </Motion.div>
+                  ) : (
+                    <Motion.div
+                      key="android-chat-app"
+                      initial={{ opacity: 0, scale: 0.93, y: 16 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.94, y: 12 }}
+                      transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                      className="relative z-10 flex-1 flex flex-col min-h-0"
+                    >
+                      {/* In-App Header Bar */}
+                      <div className="px-3.5 py-2.5 border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2 shrink-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setAppOpen(false)}
+                            aria-label="Back to phone home screen"
+                            className="w-8 h-8 rounded-full hover:bg-white/[0.08] grid place-items-center text-white/75 hover:text-white transition-colors shrink-0 cursor-pointer"
+                          >
+                            <ArrowLeft size={16} />
+                          </button>
+
+                          <div className="w-8 h-8 rounded-full overflow-hidden border border-white/20 bg-black shrink-0">
+                            <img
+                              src={bnwPortrait}
+                              alt="Kunal Dhangar"
+                              className="w-full h-full object-cover object-top scale-125"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-display text-xs sm:text-sm font-semibold text-white truncate">
+                                Kunal
+                              </span>
+                              {presenceBadge}
+                            </div>
+                            <p className="font-mono text-[9.5px] text-white/45 truncate">
+                              {chatPhase === "typing"
+                                ? "typing..."
+                                : chatPhase === "waking"
+                                  ? WAKE_LABELS[wakeStep]
+                                  : serverState === "waking"
+                                    ? "grabbing phone..."
+                                    : "English · Hinglish"}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setNoteOpen((v) => !v)}
+                            title={noteOpen ? "Back to chat" : "Leave a note"}
+                            aria-label={noteOpen ? "Back to chat" : "Leave a note"}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer ${
+                              noteOpen
+                                ? "bg-white text-black border-white"
+                                : "bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.1] text-white/75 hover:text-white"
+                            }`}
+                          >
+                            {noteOpen ? <X size={11} /> : <MessageSquarePlus size={11} />}
+                            <span>{noteOpen ? "Chat" : "Note"}</span>
+                          </button>
+
+                          {messages.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={handleReset}
+                              title="Reset conversation"
+                              aria-label="Reset conversation"
+                              className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] grid place-items-center text-white/65 hover:text-white transition-colors cursor-pointer"
+                            >
+                              <RotateCcw size={11} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Messages Stream */}
+                      <div
+                        ref={scrollContainerRef}
+                        className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3 custom-scrollbar"
+                      >
+                        {messages.map((msg) => {
+                          const isUser = msg.role === "user";
+
+                          return (
+                            <Motion.div
+                              key={msg.id}
+                              initial={{ opacity: 0, y: 10 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.22 }}
+                              className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                            >
+                              <div
+                                className={`max-w-[86%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                                  isUser
+                                    ? "bg-white text-[#050505] font-medium rounded-br-sm"
+                                    : "bg-white/[0.06] border border-white/[0.08] text-white/90 rounded-bl-sm"
+                                }`}
+                              >
+                                <p className="whitespace-pre-wrap">{msg.content}</p>
+                                {(msg.time || (isUser && msg.status)) && (
+                                  <div
+                                    className={`mt-1 flex items-center gap-1 font-mono text-[9.5px] ${
+                                      isUser ? "justify-end text-black/45" : "justify-start text-white/35"
+                                    }`}
+                                  >
+                                    {msg.time && <span>{msg.time}</span>}
+                                    {isUser &&
+                                      (msg.status === "seen" ? (
+                                        <CheckCheck size={11} className="text-sky-600" aria-label="Seen" />
+                                      ) : msg.status === "delivered" ? (
+                                        <CheckCheck size={11} className="text-black/45" aria-label="Delivered" />
+                                      ) : (
+                                        <Check size={11} className="text-black/40" aria-label="Sent" />
+                                      ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {!isUser && Array.isArray(msg.links) && msg.links.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {msg.links.map((link) => {
+                                    if (link.action === "open_note") {
+                                      return (
+                                        <button
+                                          key={link.label}
+                                          type="button"
+                                          onClick={() => setNoteOpen(true)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[10px] text-white/80 hover:text-white transition-colors cursor-pointer"
+                                        >
+                                          <MessageSquarePlus size={10} />
+                                          <span>{link.label}</span>
+                                        </button>
+                                      );
+                                    }
+                                    if (!link.external && link.url?.startsWith("#")) {
+                                      return (
+                                        <a
+                                          key={link.label}
+                                          href={link.url}
+                                          onClick={(e) => {
+                                            e.preventDefault();
+                                            document.querySelector(link.url)?.scrollIntoView({ behavior: "smooth" });
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[10px] text-white/80 hover:text-white transition-colors"
+                                        >
+                                          <span>{link.label}</span>
+                                          <ArrowUpRight size={10} />
+                                        </a>
+                                      );
+                                    }
+                                    return (
+                                      <a
+                                        key={link.label}
+                                        href={link.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[10px] text-white/80 hover:text-white transition-colors"
+                                      >
+                                        <span>{link.label}</span>
+                                        <ArrowUpRight size={10} />
+                                      </a>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </Motion.div>
+                          );
+                        })}
+
+                        {/* Minimal starter prompts shown only before conversation begins */}
+                        {showStarterChips && (
+                          <div className="pt-1 flex flex-wrap gap-1.5">
+                            {STARTER_CHIPS.map((chip) => (
+                              <button
+                                type="button"
+                                key={chip.label}
+                                onClick={() => {
+                                  if (chip.openNote) {
+                                    setNoteOpen(true);
+                                  } else {
+                                    sendMessage(chip.query);
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.11] border border-white/[0.1] hover:border-white/30 text-[11px] text-white/75 hover:text-white transition-all cursor-pointer"
+                              >
+                                {chip.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {loading && (chatPhase === "waking" || chatPhase === "typing") && (
+                          <Motion.div
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.2 }}
+                            className="flex items-start"
+                          >
+                            <div className="rounded-2xl rounded-bl-sm bg-white/[0.06] border border-white/[0.08] px-3.5 py-2.5 text-white/85">
+                              <LatticeLoader
+                                status={loaderStatus}
+                                label={chatPhase === "waking" ? WAKE_LABELS[wakeStep] : "typing..."}
+                                doneLabel="sent"
+                                errorLabel="stopped"
+                                pattern={chatPhase === "waking" ? "ripple" : "orbit"}
+                                grid={3}
+                                shape="round"
+                                color={chatPhase === "waking" ? "#fcd34d" : "#fafafa"}
+                                doneColor="#22c55e"
+                                errorColor="#ef4444"
+                                cellSize={5}
+                                gap={2}
+                                fontSize={12}
+                                step={90}
+                                idleOpacity={0.18}
+                                glow={false}
+                                showTimer={false}
+                              />
+                            </div>
+                          </Motion.div>
+                        )}
+
+                        {/* Inline "Leave a message with contact info" form */}
+                        <AnimatePresence>
+                          {noteOpen && (
+                            <Motion.form
+                              initial={{ opacity: 0, y: 12 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: 8 }}
+                              transition={{ duration: 0.22 }}
+                              onSubmit={handleSaveNote}
+                              className="rounded-2xl border border-white/[0.12] bg-white/[0.04] p-3.5 space-y-2.5"
+                            >
+                              <p className="text-xs font-medium text-white/90">
+                                Write your message with your contact info — I&apos;ll read it later.
+                              </p>
+
+                              <input
+                                type="text"
+                                value={noteName}
+                                onChange={(e) => setNoteName(e.target.value)}
+                                placeholder="Your name (optional)"
+                                maxLength={100}
+                                className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3 py-2 text-xs text-white placeholder:text-white/35 outline-none transition-colors"
+                              />
+                              <input
+                                type="text"
+                                value={noteContact}
+                                onChange={(e) => setNoteContact(e.target.value)}
+                                placeholder="Email, phone, or LinkedIn/IG *"
+                                required
+                                maxLength={160}
+                                className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3 py-2 text-xs text-white placeholder:text-white/35 outline-none transition-colors"
+                              />
+                              <textarea
+                                rows={3}
+                                value={noteMessage}
+                                onChange={(e) => setNoteMessage(e.target.value)}
+                                placeholder="Write your message for me here..."
+                                required
+                                maxLength={1500}
+                                className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3 py-2 text-xs text-white placeholder:text-white/35 outline-none resize-none transition-colors"
+                              />
+
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setNoteOpen(false)}
+                                  className="px-3 py-1.5 rounded-full text-xs text-white/60 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={noteSaving || !noteContact.trim() || !noteMessage.trim()}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-neutral-200 disabled:bg-white/20 disabled:text-white/40 text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <Send size={11} />
+                                  <span>{noteSaving ? "Saving..." : "Send"}</span>
+                                </button>
+                              </div>
+                            </Motion.form>
+                          )}
+                        </AnimatePresence>
+
+                        {errorMsg && (
+                          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 font-mono text-[11px] text-amber-200/90">
+                            {errorMsg}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bottom PromptBar Composer + Android Gesture Handle */}
+                      <div className="px-2 pt-1.5 pb-1 border-t border-white/[0.06] bg-white/[0.015] shrink-0">
+                        <div className="flex justify-center">
+                          <PromptBar
+                            placeholder="Message Kunal..."
+                            sources={[]}
+                            commands={[]}
+                            models={[]}
+                            efforts={[]}
+                            busy={loading}
+                            onSend={sendMessage}
+                            onStop={handleStop}
+                            onDictate={hasSpeech ? dictateOnce : undefined}
+                            background="#141417"
+                            color="#fafafa"
+                            menuBackground="#16161a"
+                            sparkColor="#905bff"
+                            sparkBoost={1}
+                            width={296}
+                            radius={16}
+                            maxRows={4}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAppOpen(false)}
+                          aria-label="Go to phone home screen"
+                          title="Back to phone home screen"
+                          className="block mx-auto mt-1.5 mb-0.5 w-20 h-1 rounded-full bg-white/25 hover:bg-white/55 transition-colors cursor-pointer"
+                        />
+                      </div>
+                    </Motion.div>
                   )}
-                </Motion.div>
-              );
-            })}
-
-            {/* Minimal starter prompts shown only before conversation begins */}
-            {showStarterChips && (
-              <div className="pt-1 flex flex-wrap gap-2">
-                {STARTER_CHIPS.map((chip) => (
-                  <button
-                    type="button"
-                    key={chip.label}
-                    onClick={() => {
-                      if (chip.openNote) {
-                        setNoteOpen(true);
-                      } else {
-                        sendMessage(chip.query);
-                      }
-                    }}
-                    className="px-3.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.11] border border-white/[0.1] hover:border-white/30 text-xs text-white/75 hover:text-white transition-all cursor-pointer"
-                  >
-                    {chip.label}
-                  </button>
-                ))}
+                </AnimatePresence>
               </div>
-            )}
-
-            {loading && (chatPhase === "waking" || chatPhase === "typing") && (
-              <Motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                className="flex items-start"
-              >
-                <div className="rounded-2xl rounded-bl-sm bg-white/[0.05] border border-white/[0.08] px-4 py-3 text-white/85">
-                  <LatticeLoader
-                    status={loaderStatus}
-                    label={chatPhase === "waking" ? WAKE_LABELS[wakeStep] : "typing..."}
-                    doneLabel="sent"
-                    errorLabel="stopped"
-                    pattern={chatPhase === "waking" ? "ripple" : "orbit"}
-                    grid={3}
-                    shape="round"
-                    color={chatPhase === "waking" ? "#fcd34d" : "#fafafa"}
-                    doneColor="#22c55e"
-                    errorColor="#ef4444"
-                    cellSize={5}
-                    gap={2}
-                    fontSize={13}
-                    step={90}
-                    idleOpacity={0.18}
-                    glow={false}
-                    showTimer={false}
-                  />
-                </div>
-              </Motion.div>
-            )}
-
-            {/* Inline "Leave a message with contact info" form */}
-            <AnimatePresence>
-              {noteOpen && (
-                <Motion.form
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 8 }}
-                  transition={{ duration: 0.22 }}
-                  onSubmit={handleSaveNote}
-                  className="rounded-2xl border border-white/[0.12] bg-white/[0.03] p-4 sm:p-5 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs sm:text-sm font-medium text-white/90">
-                      Write your message here with your contact info — I&apos;ll read it later.
-                    </p>
-                  </div>
-
-                  <div className="grid sm:grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={noteName}
-                      onChange={(e) => setNoteName(e.target.value)}
-                      placeholder="Your name (optional)"
-                      maxLength={100}
-                      className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-white/35 outline-none transition-colors"
-                    />
-                    <input
-                      type="text"
-                      value={noteContact}
-                      onChange={(e) => setNoteContact(e.target.value)}
-                      placeholder="Email, phone, or LinkedIn/IG *"
-                      required
-                      maxLength={160}
-                      className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-white/35 outline-none transition-colors"
-                    />
-                  </div>
-
-                  <textarea
-                    rows={3}
-                    value={noteMessage}
-                    onChange={(e) => setNoteMessage(e.target.value)}
-                    placeholder="Write your message for me here..."
-                    required
-                    maxLength={1500}
-                    className="w-full rounded-xl bg-black/40 border border-white/[0.1] focus:border-white/35 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-white/35 outline-none resize-none transition-colors"
-                  />
-
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setNoteOpen(false)}
-                      className="px-4 py-2 rounded-full text-xs text-white/60 hover:text-white transition-colors cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={noteSaving || !noteContact.trim() || !noteMessage.trim()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black hover:bg-neutral-200 disabled:bg-white/20 disabled:text-white/40 text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Send size={12} />
-                      <span>{noteSaving ? "Saving..." : "Send message"}</span>
-                    </button>
-                  </div>
-                </Motion.form>
-              )}
-            </AnimatePresence>
-
-            {errorMsg && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 font-mono text-xs text-amber-200/90">
-                {errorMsg}
-              </div>
-            )}
-          </div>
-
-          {/* React Bits PromptBar Composer (Clean, no model/suggestion chrome) */}
-          <div className="px-3 sm:px-5 pb-4 pt-2 border-t border-white/[0.06] bg-white/[0.015] rounded-b-2xl flex justify-center">
-            <PromptBar
-              placeholder="Ask me anything about me (English or Hinglish)..."
-              sources={[]}
-              commands={[]}
-              models={[]}
-              efforts={[]}
-              busy={loading}
-              onSend={sendMessage}
-              onStop={handleStop}
-              onDictate={hasSpeech ? dictateOnce : undefined}
-              background="#141417"
-              color="#fafafa"
-              menuBackground="#16161a"
-              sparkColor="#905bff"
-              sparkBoost={1}
-              width={860}
-              radius={20}
-              maxRows={5}
-            />
+            </div>
           </div>
         </div>
       </div>
