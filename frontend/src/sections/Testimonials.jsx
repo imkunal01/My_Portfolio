@@ -80,7 +80,7 @@ const Testimonials = () => {
         <div className="open-to-work-marquee flex whitespace-nowrap">
           {Array.from({ length: 20 }).map((_, i) => (
             <span key={i} className="flex items-center gap-4 mx-4">
-              <span className="text-sm font-semibold text-gray-300 dark:text-white/25 uppercase tracking-wider">
+              <span className="font-display text-sm font-medium text-gray-400 dark:text-white/35">
                 Open to Work
               </span>
               <span className="text-accent">·</span>

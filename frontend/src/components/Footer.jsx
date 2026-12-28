@@ -76,7 +76,7 @@ const Footer = () => {
 
           {/* Navigation */}
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40 mb-4">
+            <h4 className="text-[13px] font-semibold text-gray-700 dark:text-white/75 mb-4">
               Navigation
             </h4>
             <ul className="space-y-3">
@@ -103,7 +103,7 @@ const Footer = () => {
 
           {/* Contact */}
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-white/40 mb-4">
+            <h4 className="text-[13px] font-semibold text-gray-700 dark:text-white/75 mb-4">
               Get in Touch
             </h4>
             <ul className="space-y-3">

@@ -41,7 +41,7 @@ const Skills = () => {
             transition={{ duration: 0.5, delay: catIndex * 0.1 }}
             className="bento-card rounded-2xl bg-white dark:bg-[#111] border border-gray-200 dark:border-white/[0.06] p-6 shadow-sm"
           >
-            <h3 className="text-sm font-semibold text-gray-500 dark:text-white/60 mb-5 uppercase tracking-wider">
+            <h3 className="text-sm font-semibold text-gray-600 dark:text-white/75 mb-5">
               {category.label}
             </h3>
             <div className="flex flex-wrap gap-3">

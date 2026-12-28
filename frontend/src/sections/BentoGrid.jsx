@@ -134,10 +134,10 @@ const BentoGrid = () => {
             </div>
 
             <div className="text-center">
-              <span className="section-label tracking-[0.25em]">
+              <span className="section-label">
                 Collaboration
               </span>
-              <p className="text-gray-600 dark:text-white/70 text-lg lg:text-xl mt-3 font-light leading-relaxed max-w-md mx-auto">
+              <p className="text-gray-600 dark:text-white/75 text-lg lg:text-xl mt-3 font-normal leading-relaxed max-w-md mx-auto">
                 I prioritize client collaboration, fostering open communication
               </p>
             </div>
@@ -240,11 +240,11 @@ const BentoGrid = () => {
             <div className="flex-1 flex flex-col items-center justify-center px-6 pb-6">
               <Globe isDark={isDark} />
               <div className="text-center mt-4">
-                <span className="text-[10px] tracking-[0.3em] text-gray-400 dark:text-white/40 uppercase block">
+                <span className="text-xs font-medium text-gray-500 dark:text-white/50 block">
                   Remote
                 </span>
-                <p className="text-base font-display font-bold text-gray-900 dark:text-white mt-0.5 tracking-wide">
-                  {personalInfo.location.toUpperCase()}
+                <p className="text-base font-display font-semibold text-gray-900 dark:text-white mt-0.5">
+                  {personalInfo.location}
                 </p>
               </div>
             </div>
@@ -318,11 +318,11 @@ const BentoGrid = () => {
           className={`${card} p-6 lg:p-8`}
         >
           <div className="text-center mb-6">
-            <span className="section-label tracking-[0.25em]">
+            <span className="section-label">
               The Inside Scoop
             </span>
             <h3 className="text-xl lg:text-2xl font-display font-semibold text-gray-900 dark:text-white mt-2">
-              Currently building a Saas Application
+              Currently building a SaaS application
             </h3>
           </div>
 

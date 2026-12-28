@@ -408,9 +408,9 @@ const Hero = () => {
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.8, delay: 0.18, ease: EXPO_EASE }}
-                className="font-mono text-[9.5px] sm:text-[11px] uppercase tracking-[0.2em] sm:tracking-[0.26em] text-white/85 whitespace-nowrap"
+                className="font-sans text-[13px] sm:text-sm font-medium tracking-[0.02em] text-white/80 whitespace-nowrap"
               >
-                AI Native Full-Stack Engineer
+                AI-Native Full-Stack Engineer
               </Motion.span>
               <Motion.span
                 initial={prefersReducedMotion ? false : { scaleX: 0, opacity: 0 }}
@@ -510,7 +510,7 @@ const Hero = () => {
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.85, delay: 0.68, ease: EXPO_EASE }}
-                className="font-mono text-[12.5px] sm:text-[13.5px] leading-[1.65] text-white/75 tracking-[0.02em]"
+                className="font-sans text-[15px] sm:text-[17px] font-normal leading-[1.55] text-white/75 tracking-[-0.01em]"
               >
                 Building digital experiences
                 <br />
@@ -528,7 +528,7 @@ const Hero = () => {
               <a
                 href="#projects"
                 onClick={(e) => scrollToSection(e, "#projects")}
-                className="group relative inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#050505] hover:bg-neutral-100 font-display text-xs sm:text-[13px] font-semibold tracking-wide shadow-[0_4px_24px_rgba(255,255,255,0.18)] hover:shadow-[0_6px_30px_rgba(255,255,255,0.3)] transition-all duration-300 active:scale-[0.97]"
+                className="group relative inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#050505] hover:bg-neutral-100 font-sans text-[13px] font-semibold tracking-[-0.01em] shadow-[0_4px_24px_rgba(255,255,255,0.18)] hover:shadow-[0_6px_30px_rgba(255,255,255,0.3)] transition-all duration-300 active:scale-[0.97]"
               >
                 <span>Explore My Work</span>
                 <span className="w-5 h-5 rounded-full bg-black/10 flex items-center justify-center group-hover:bg-black/15 transition-colors">
@@ -543,7 +543,7 @@ const Hero = () => {
               <a
                 href="#contact"
                 onClick={(e) => scrollToSection(e, "#contact")}
-                className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/20 hover:border-white/45 backdrop-blur-md font-display text-xs sm:text-[13px] font-medium tracking-wide text-white transition-all duration-300 active:scale-[0.97]"
+                className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/20 hover:border-white/45 backdrop-blur-md font-sans text-[13px] font-medium tracking-[-0.01em] text-white transition-all duration-300 active:scale-[0.97]"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-white/75 group-hover:bg-white group-hover:shadow-[0_0_8px_#fff] transition-all" />
                 <span>Let&apos;s Connect</span>
@@ -552,7 +552,7 @@ const Hero = () => {
               <button
                 type="button"
                 onClick={() => setIsCVModalOpen(true)}
-                className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.12] border border-white/15 hover:border-white/40 backdrop-blur-md font-display text-xs sm:text-[13px] font-medium tracking-wide text-white/85 hover:text-white transition-all duration-300 cursor-pointer active:scale-[0.97]"
+                className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.12] border border-white/15 hover:border-white/40 backdrop-blur-md font-sans text-[13px] font-medium tracking-[-0.01em] text-white/85 hover:text-white transition-all duration-300 cursor-pointer active:scale-[0.97]"
               >
                 <FileText
                   size={13}
@@ -613,9 +613,9 @@ const Hero = () => {
           initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.98, ease: EXPO_EASE }}
-          className="group absolute bottom-[3.8%] right-6 sm:right-[4.5%] z-[7] inline-flex items-center gap-3.5 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.22em] text-white/75 hover:text-white transition-colors"
+          className="group absolute bottom-[3.8%] right-6 sm:right-[4.5%] z-[7] inline-flex items-center gap-3 font-sans text-xs font-medium tracking-[0.04em] text-white/70 hover:text-white transition-colors"
         >
-          <span>SCROLL DOWN</span>
+          <span>Scroll down</span>
           <span className="relative w-8 sm:w-10 h-[1px] bg-white/25 overflow-hidden">
             {/* Active shimmer moving right along the scroll divider */}
             <Motion.span

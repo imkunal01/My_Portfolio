@@ -289,15 +289,15 @@ const CodingProfiles = () => {
         className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6"
       >
         <div className="rounded-xl bg-white dark:bg-[#111] border border-gray-200 dark:border-white/[0.06] p-4 shadow-sm">
-          <p className="text-[11px] uppercase tracking-wider text-gray-400 dark:text-white/40 font-semibold">Active Platforms</p>
+          <p className="text-xs text-gray-500 dark:text-white/50 font-medium">Active Platforms</p>
           <p className="mt-1 text-2xl font-bold font-display text-gray-900 dark:text-white">{profiles.length}</p>
         </div>
         <div className="rounded-xl bg-white dark:bg-[#111] border border-gray-200 dark:border-white/[0.06] p-4 shadow-sm">
-          <p className="text-[11px] uppercase tracking-wider text-gray-400 dark:text-white/40 font-semibold">Total Solved / Commits</p>
+          <p className="text-xs text-gray-500 dark:text-white/50 font-medium">Total Solved / Commits</p>
           <p className="mt-1 text-2xl font-bold font-display text-accent">{totalSolved.toLocaleString()}+</p>
         </div>
         <div className="rounded-xl bg-white dark:bg-[#111] border border-gray-200 dark:border-white/[0.06] p-4 shadow-sm">
-          <p className="text-[11px] uppercase tracking-wider text-gray-400 dark:text-white/40 font-semibold">Reliability Status</p>
+          <p className="text-xs text-gray-500 dark:text-white/50 font-medium">Reliability Status</p>
           <p className="mt-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             100% Operational &amp; Cached
@@ -330,11 +330,11 @@ const CodingProfiles = () => {
                       <h3 className="text-base font-bold text-gray-900 dark:text-white font-display">
                         {platform.label}
                       </h3>
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                         Live
                       </span>
                     </div>
-                    <p className="text-xs text-gray-400 dark:text-white/40 font-mono">
+                    <p className="text-xs text-gray-500 dark:text-white/50">
                       @{platform.username}
                     </p>
                   </div>
@@ -354,8 +354,8 @@ const CodingProfiles = () => {
               {/* Metrics row */}
               <div className="mt-5 grid grid-cols-2 gap-3">
                 <div className="rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200/60 dark:border-white/5 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-white/40 font-semibold flex items-center gap-1">
-                    <Code2 size={11} className="text-accent" />
+                  <div className="text-xs text-gray-500 dark:text-white/50 font-medium flex items-center gap-1.5">
+                    <Code2 size={12} className="text-accent" />
                     <span>{getPrimaryLabel(platform)}</span>
                   </div>
                   <div className="mt-1 text-xl font-bold font-display text-gray-900 dark:text-white">
@@ -364,8 +364,8 @@ const CodingProfiles = () => {
                 </div>
 
                 <div className="rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200/60 dark:border-white/5 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-white/40 font-semibold flex items-center gap-1">
-                    <Trophy size={11} className="text-amber-500" />
+                  <div className="text-xs text-gray-500 dark:text-white/50 font-medium flex items-center gap-1.5">
+                    <Trophy size={12} className="text-amber-500" />
                     <span>{platform.metricLabel || "Rating"}</span>
                   </div>
                   <div className="mt-1 text-xl font-bold font-display text-accent">
@@ -376,8 +376,8 @@ const CodingProfiles = () => {
 
               {/* Activity Heatmap Grid */}
               <div className="mt-5 pt-4 border-t border-gray-100 dark:border-white/[0.06]">
-                <div className="flex items-center justify-between text-[11px] text-gray-400 dark:text-white/40 mb-2">
-                  <span className="font-semibold uppercase tracking-wider text-[10px]">
+                <div className="flex items-center justify-between text-xs text-gray-500 dark:text-white/50 mb-2">
+                  <span className="font-medium">
                     Activity Matrix
                   </span>
                   <span>{getHeatmapUnit(platform)}</span>

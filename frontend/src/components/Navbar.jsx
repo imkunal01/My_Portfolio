@@ -16,9 +16,9 @@ import { useTheme } from "./ThemeContext";
 import CommandPalette from "./CommandPalette";
 
 const primaryNav = [
-  { name: "HOME", href: "#home" },
-  { name: "ABOUT", href: "#about" },
-  { name: "WORK", href: "#projects" },
+  { name: "Home", href: "#home" },
+  { name: "About", href: "#about" },
+  { name: "Work", href: "#projects" },
 ];
 
 const menuNavItems = [
@@ -144,8 +144,8 @@ const Navbar = () => {
                       e.preventDefault();
                       handleNavClick(link.href);
                     }}
-                    className={`font-mono text-[10.5px] lg:text-[11px] uppercase tracking-[0.22em] transition-colors duration-200 ${
-                      active ? "text-white/95" : "text-white/55 hover:text-white"
+                    className={`font-sans text-[13px] font-medium tracking-[-0.01em] transition-colors duration-200 ${
+                      active ? "text-white" : "text-white/60 hover:text-white"
                     }`}
                   >
                     {link.name}
@@ -156,13 +156,13 @@ const Navbar = () => {
               <button
                 type="button"
                 onClick={() => handleRouteClick("/blog")}
-                className={`font-mono text-[10.5px] lg:text-[11px] uppercase tracking-[0.22em] transition-colors duration-200 cursor-pointer ${
+                className={`font-sans text-[13px] font-medium tracking-[-0.01em] transition-colors duration-200 cursor-pointer ${
                   location.pathname === "/blog"
-                    ? "text-white/95"
-                    : "text-white/55 hover:text-white"
+                    ? "text-white"
+                    : "text-white/60 hover:text-white"
                 }`}
               >
-                BLOG
+                Blog
               </button>
             </div>
           </div>
@@ -398,7 +398,7 @@ const Navbar = () => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ delay: 0.35, duration: 0.35 }}
-                className="pt-6 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-4 text-xs font-mono text-white/45"
+                className="pt-6 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-4 text-[13px] font-sans text-white/55"
               >
                 <a
                   href={personalInfo.social.email}
@@ -406,7 +406,7 @@ const Navbar = () => {
                 >
                   {personalInfo.email}
                 </a>
-                <div className="flex items-center gap-6 uppercase tracking-[0.18em] text-[10.5px]">
+                <div className="flex items-center gap-6 text-[13px] font-medium">
                   <a
                     href={personalInfo.social.github}
                     target="_blank"

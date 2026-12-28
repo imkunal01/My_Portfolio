@@ -91,7 +91,7 @@ const Contact = () => {
                   <Mail size={20} className="text-accent" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-gray-400 dark:text-white/40 uppercase tracking-wider">
+                  <p className="text-xs font-medium text-gray-500 dark:text-white/50">
                     Email
                   </p>
                   <p className="text-sm text-gray-600 dark:text-white/70 group-hover:text-gray-900 dark:group-hover:text-white dark:hover:text-white transition-colors truncate">
@@ -109,7 +109,7 @@ const Contact = () => {
                   <MapPin size={20} className="text-green-400" />
                 </div>
                 <div>
-                  <p className="text-xs text-gray-400 dark:text-white/40 uppercase tracking-wider">
+                  <p className="text-xs font-medium text-gray-500 dark:text-white/50">
                     Location
                   </p>
                   <p className="text-sm text-gray-600 dark:text-white/70">
@@ -147,7 +147,7 @@ const Contact = () => {
           >
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="text-xs font-medium text-gray-400 dark:text-white/40 uppercase tracking-wider mb-2 block">
+                <label className="text-[13px] font-medium text-gray-600 dark:text-white/65 mb-2 block">
                   Name
                 </label>
                 <input
@@ -162,7 +162,7 @@ const Contact = () => {
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-gray-400 dark:text-white/40 uppercase tracking-wider mb-2 block">
+                <label className="text-[13px] font-medium text-gray-600 dark:text-white/65 mb-2 block">
                   Email
                 </label>
                 <input
@@ -177,7 +177,7 @@ const Contact = () => {
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-gray-400 dark:text-white/40 uppercase tracking-wider mb-2 block">
+                <label className="text-[13px] font-medium text-gray-600 dark:text-white/65 mb-2 block">
                   Message
                 </label>
                 <textarea

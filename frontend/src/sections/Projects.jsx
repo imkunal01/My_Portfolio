@@ -116,14 +116,14 @@ const ProjectCard = ({ project, index, inView, isReversed, totalProjects }) => {
       >
         {/* Meta row */}
         <div className="flex items-center gap-3 mb-4">
-          <span className="text-sm font-mono text-gray-400 dark:text-white/40">
+          <span className="text-sm font-medium tabular-nums text-gray-400 dark:text-white/45">
             {String(index + 1).padStart(2, "0")}
           </span>
           <span className="w-8 h-px bg-gray-300 dark:bg-white/25" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-accent">
+          <span className="text-[13px] font-medium text-accent">
             {project.category}
           </span>
-          <span className="ml-auto px-3 py-1 text-xs font-mono text-gray-400 dark:text-white/40 border border-gray-200 dark:border-white/[0.06] rounded-full">
+          <span className="ml-auto px-3 py-1 text-xs font-medium text-gray-500 dark:text-white/50 border border-gray-200 dark:border-white/[0.08] rounded-full">
             {project.quarter}
           </span>
         </div>
@@ -154,7 +154,7 @@ const ProjectCard = ({ project, index, inView, isReversed, totalProjects }) => {
           {project.tags?.map((tag, tagIdx) => (
             <span
               key={tagIdx}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-white/60 bg-gray-100 dark:bg-white/5 rounded-full border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/10 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-white/70 bg-gray-100 dark:bg-white/5 rounded-full border border-gray-200 dark:border-white/[0.06] hover:border-gray-300 dark:hover:border-white/10 transition-colors"
             >
               <img src={tag.icon} alt={tag.name} className="w-3.5 h-3.5" />
               {tag.name}
