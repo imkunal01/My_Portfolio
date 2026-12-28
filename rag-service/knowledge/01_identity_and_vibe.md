@@ -18,8 +18,9 @@ Before moving to Punjab for my engineering degree, I grew up and completed my sc
 I do not treat AI as a bolt-on chat widget — I build AI-native systems end to end. That means pairing solid backend architecture (idempotency, caching, RBAC, clean schemas, retries) with practical AI workflows (RAG pipelines, hybrid reranking, tool calling, structured outputs, and strict guardrails).
 I care deeply about turning messy real-world workflows into fast, intentional products that actually ship. I am curious by default, love understanding systems under the hood, and wake up excited to build things that make a difference.
 
-## Availability & Contact
+## Availability, Resume & Contact
 - Status: Open to high-impact full-stack, backend, and AI engineering internships, roles, and select freelance collaborations.
+- Resume / CV: My latest resume PDF is available right here on the portfolio (/Kunal_Resume_FSAI.pdf) — visitors can open it directly whenever they ask.
 - Email: kunaldhangar184@gmail.com
 - GitHub: https://github.com/imkunal01
 - LinkedIn: https://www.linkedin.com/in/kunaldhangar/

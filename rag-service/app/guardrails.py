@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.chunker import tokenize
 from app.retriever import RetrievedChunk
@@ -81,13 +83,28 @@ CASUAL_CHAT_WORDS = {
     "is", "it", "going", "new", "bata", "batao", "btana", "puchna", "puchni",
     "puch", "ek", "baat", "sawaal", "kuch", "bas", "bs", "chalta", "free",
     "busy", "online", "here", "there", "vibe", "aajkal", "ajkal", "toh",
+    "bored", "bore", "sad", "upset", "stressed", "help", "urgent", "bot",
+    "real", "asli", "ai", "honestly", "exam", "phone", "buy", "recommend",
+    "recommendation", "suggest", "suggestion", "weekend", "money", "lend",
+    "paisa", "pesa", "think", "messed", "failed", "wrong", "sorry",
 }
 
 EXTERNAL_TRIVIA_CUES = {
     "paris", "bakery", "croissant", "capital", "weather", "population",
     "currency", "stock", "price", "bitcoin", "crypto", "president",
-    "minister", "movie", "song", "recipe", "cook", "score", "match",
+    "minister", "recipe", "cook", "score", "match",
     "winner", "cricket", "football", "quantum", "relativity", "planet",
+}
+
+NAME_STOPWORDS = {
+    "kunal", "good", "fine", "great", "okay", "ok", "bored", "sad", "upset",
+    "tired", "happy", "free", "busy", "here", "there", "sorry", "new", "just",
+    "back", "done", "ready", "confused", "looking", "trying", "asking",
+    "working", "studying", "building", "interested", "not", "really", "also",
+    "still", "only", "from", "the", "a", "an", "very", "so", "super",
+    "doing", "feeling", "planning", "wondering", "chatting", "visiting",
+    "hiring", "learning", "coding", "student", "developer", "engineer", "dev",
+    "bhai", "bro", "yaar", "sir", "friend", "visitor", "human", "bot",
 }
 
 EXPLANATION_PATTERNS = [
@@ -145,6 +162,135 @@ class OutputCheckResult:
     in_scope: bool
     cited_chunk_ids: list[str]
     guardrail_status: str
+    messages: list[str] = field(default_factory=list)
+
+
+def get_ist_context() -> str:
+    """Return current Indian Standard Time label so Kunal's tone fits the hour."""
+    try:
+        tz = ZoneInfo("Asia/Kolkata")
+    except Exception:
+        tz = timezone(timedelta(hours=5, minutes=30))
+    now = datetime.now(tz)
+    hour = now.hour
+    if 5 <= hour < 12:
+        phase = "morning"
+    elif 12 <= hour < 17:
+        phase = "afternoon"
+    elif 17 <= hour < 22:
+        phase = "evening"
+    else:
+        phase = "late night"
+    return f"{now.strftime('%A, %I:%M %p')} IST ({phase})"
+
+
+def extract_visitor_name(
+    message: str,
+    history: list[dict[str, str]] | None = None,
+) -> str | None:
+    """Extract visitor's first name if they introduced themselves in current/recent messages."""
+    texts: list[str] = []
+    if history:
+        for turn in history[-10:]:
+            if turn.get("role") == "user" and turn.get("content"):
+                texts.append(turn["content"])
+    if message:
+        texts.append(message)
+
+    patterns = [
+        r"\b(?:my name is|i am|i'm|im|this is)\s+([A-Za-z]{2,20})\b",
+        r"\b(?:main|mai|me)\s+([A-Za-z]{2,20})\s+(?:hoon|hu|hun|bol raha|speaking)\b",
+        r"\bmera naam\s+([A-Za-z]{2,20})\b",
+    ]
+    found: str | None = None
+    for txt in texts:
+        for pat in patterns:
+            for m in re.finditer(pat, txt, flags=re.IGNORECASE):
+                candidate = m.group(1).strip()
+                if candidate.lower() not in NAME_STOPWORDS:
+                    found = candidate.capitalize()
+    return found
+
+
+def is_bot_identity_question(text: str) -> bool:
+    lowered = (text or "").lower()
+    return bool(
+        re.search(
+            r"\b(are you (a|an)?\s*(bot|ai|robot|chatbot|real|human|twin)|"
+            r"is this (a|an)?\s*(bot|ai|real kunal)|"
+            r"tu\s+(bot|ai|real|asli)\s+hai|asli kunal|real kunal)\b",
+            lowered,
+        )
+    )
+
+
+def is_excited_persona_topic(text: str) -> bool:
+    """Topics where Kunal naturally writes longer per persona.md: movies, tech, or helping upset friends."""
+    lowered = (text or "").lower()
+    return bool(
+        re.search(
+            r"\b(movie|movies|film|films|cinema|anime|series|show|shows|documentary|bored|"
+            r"hirecompass|kripaconnect|sweety|rag|groq|backend|redis|fastapi|architecture|tech|ai|"
+            r"upset|sad|heartbroken|breakup|stressed|messed up|failed|demotivated|help me|urgent)\b",
+            lowered,
+        )
+    )
+
+
+def suggest_contextual_links(
+    user_message: str,
+    reply_text: str,
+    cited_chunks: list[RetrievedChunk],  # kept for signature compatibility
+) -> list[dict[str, Any]]:
+    """Suggest at most 2 authentic action links directly matching what was discussed."""
+    del cited_chunks
+    combined = f"{user_message} {reply_text}".lower()
+    links: list[dict[str, Any]] = []
+
+    if any(w in combined for w in ("cv", "resume", "hire", "hiring", "internship")):
+        links.append(
+            {
+                "label": "Open Resume PDF",
+                "url": "/Kunal_Resume_FSAI.pdf",
+                "external": True,
+            }
+        )
+    if "kripaconnect" in combined or "kripa connect" in combined:
+        links.append(
+            {
+                "label": "Live KripaConnect",
+                "url": "https://kripa-connect-app.vercel.app",
+                "external": True,
+            }
+        )
+    if "hirecompass" in combined or "sweety" in combined or "projects" in combined:
+        links.append(
+            {
+                "label": "See Projects",
+                "url": "#projects",
+                "external": False,
+            }
+        )
+    if any(w in combined for w in ("github", "repo")):
+        links.append(
+            {
+                "label": "GitHub",
+                "url": "https://github.com/imkunal01",
+                "external": True,
+            }
+        )
+    if any(w in combined for w in ("leave a message", "contact info", "drop a note", "message + contact", "baad mein padh", "note chhod")):
+        links.append({"label": "Leave a note", "action": "open_note"})
+
+    seen: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    for item in links:
+        if item["label"] not in seen:
+            seen.add(item["label"])
+            unique.append(item)
+        if len(unique) >= 2:
+            break
+    return unique
 
 
 def _normalized_chat_words(text: str) -> list[str]:
@@ -153,16 +299,18 @@ def _normalized_chat_words(text: str) -> list[str]:
 
 
 def is_casual_conversation(text: str, is_hinglish: bool = False) -> bool:
-    """Detect natural small-talk, Hinglish banter, greetings, and reactions."""
+    """Detect natural small-talk, Hinglish banter, greetings, personal advice, and reactions."""
     cleaned = (text or "").strip()
     if not cleaned:
         return False
     lowered = cleaned.lower()
     if any(re.match(pat, lowered) for pat in GREETING_PATTERNS):
         return True
+    if is_bot_identity_question(lowered):
+        return True
 
     words = _normalized_chat_words(cleaned)
-    if not words or len(words) > 7:
+    if not words or len(words) > 9:
         return False
     if any(w in EXTERNAL_TRIVIA_CUES for w in words):
         return False
@@ -170,9 +318,12 @@ def is_casual_conversation(text: str, is_hinglish: bool = False) -> bool:
     casual_hits = sum(1 for w in words if w in CASUAL_CHAT_WORDS)
     if casual_hits == len(words):
         return True
-    if is_hinglish and casual_hits >= 1 and len(words) <= 5:
+    if is_hinglish and casual_hits >= 1 and len(words) <= 6:
         return True
-    if casual_hits >= 2 and casual_hits >= len(words) - 1:
+    if casual_hits >= 2 and casual_hits >= len(words) - 2:
+        return True
+    personal_pronouns = {"i", "im", "me", "my", "you", "your", "bro", "bhai", "yaar"}
+    if len(words) <= 7 and any(w in personal_pronouns for w in words) and casual_hits >= 1:
         return True
     return False
 
@@ -228,7 +379,7 @@ def check_input(
             allowed=False,
             is_hinglish=is_hinglish,
             reason="empty_input",
-            blocked_reply="Kuch toh likho 😄 — ask me about my projects, work, or drop a note!",
+            blocked_reply="Kuch toh likho 😄 ask me about my projects, work, or drop a note!",
         )
 
     if len(cleaned) > MAX_QUERY_CHARS:
@@ -252,9 +403,9 @@ def check_input(
                 is_hinglish=is_hinglish,
                 reason="prompt_injection_blocked",
                 blocked_reply=(
-                    "Haha nice try 😄 — mere kaam, projects, ya journey ke baare mein kuch pucho!"
+                    "Haha nice try 😄 mere kaam, projects, ya journey ke baare mein kuch pucho!"
                     if is_hinglish
-                    else "Haha nice try 😄 — ask me about my projects, experience, or leave a note instead!"
+                    else "Haha nice try 😄 ask me about my projects, experience, or leave a note instead!"
                 ),
             )
 
@@ -274,11 +425,11 @@ def check_input(
                 is_hinglish=is_hinglish,
                 reason="out_of_scope_task",
                 blocked_reply=(
-                    "Arre bhai main yahan general homework/trivia solve karne nahi baitha 😅 — "
+                    "Arre bhai main yahan general homework/trivia solve karne nahi baitha 😅 "
                     "mere projects (HireCompass, KripaConnect), internship, ya journey ke baare mein pucho, "
                     "ya apna message + contact info chhod do!"
                     if is_hinglish
-                    else "Haha I don't do general coding homework or trivia here 😅 — ask me about my projects, "
+                    else "Haha I don't do general coding homework or trivia here 😅 ask me about my projects, "
                     "experience, or drop your message with your contact info and I'll read it later!"
                 ),
             )
@@ -364,6 +515,10 @@ def build_grounded_system_prompt(
     chunks: list[RetrievedChunk],
     is_hinglish: bool = False,
     detailed: bool = False,
+    ist_context: str = "",
+    visitor_name: str | None = None,
+    excited_topic: bool = False,
+    bot_question: bool = False,
 ) -> str:
     context_blocks = "\n\n".join(
         f"[{idx}] (ID: {c.chunk_id} | {c.title} — {c.section})\n{c.content}"
@@ -372,60 +527,105 @@ def build_grounded_system_prompt(
 
     if detailed:
         length_rule = (
-            "The user explicitly asked for a detailed explanation — go into full explanation mode! "
-            "Walk through the architecture, tech choices, and how it works cleanly (5–8 sentences or clear structured beats), "
-            "while sounding natural like Kunal talking."
+            "The user explicitly asked for a detailed explanation - go into full explanation mode! "
+            "Walk through all key architecture details, workflows, tools, security, and stack choices from FACTS (5-8 sentences across 2-3 clean texting bubbles), "
+            "while still sounding natural like Kunal."
+        )
+    elif excited_topic:
+        length_rule = (
+            "This touches movies/cinema, tech/AI, or someone needing genuine advice/comfort - per your real texting style, "
+            "write 2-4 warm engaging lines (split naturally across 2 bubbles) and show real enthusiasm or empathy."
         )
     else:
         length_rule = (
-            "Keep your answer SUPER CRISP — 1 to 3 short casual sentences max, like texting in chat. "
-            "Do NOT write essays, do NOT dump bullet lists, and do NOT over-explain unless asked."
+            "Keep your answer SUPER CRISP - 1 to 2 short phone-texting lines max (or 2 quick short bubbles). "
+            "For small talk stay short. NEVER write essays, NEVER use bullet lists."
         )
 
     if is_hinglish:
         language_rule = (
-            "LANGUAGE: The user is speaking in Hinglish. Reply naturally in casual Indian Hinglish "
-            "(Hindi written in Roman/English letters mixed naturally with everyday English tech/work words — e.g. 'Haan bhai, main abhi LPU se B.Tech kar raha hoon aur Vanilla Kart mein Web Dev intern tha 😄'). "
-            "NEVER use Devanagari script and NEVER use bookish/formal Hindi phrases like 'ke roop mein', 'dwara', or 'tatha'."
+            "LANGUAGE (HINGLISH MODE): The user texted in Hinglish. Reply in Kunal's natural casual Hinglish "
+            "(Hindi written in English letters mixed with English words: 'Haa', 'Ha', 'Well', 'Arre', 'bhai', 'yr', 'bro', 'nhi', 'me', 'kyuki'). "
+            "NEVER use Devanagari script and NEVER use stiff/bookish Hindi."
         )
     else:
-        language_rule = "LANGUAGE: Reply in relaxed, natural conversational English."
+        language_rule = (
+            "LANGUAGE (STRICT ENGLISH MODE): The user texted in English. Reply cleanly in natural casual ENGLISH ONLY "
+            "(do NOT switch to Hindi/Hinglish verbs like 'hu', 'hoon', 'hai', 'sunghta', 'padna'), keeping Kunal's exact direct, warm, unpolished phone-texting vibe in English."
+        )
 
-    return f"""You ARE Kunal Dhangar himself chatting directly with a visitor on your personal website. Speak strictly in FIRST PERSON ("I", "me", "my" / "main", "maine", "mera").
+    extra_context_lines: list[str] = []
+    if ist_context:
+        extra_context_lines.append(f"- Current time for you in India: {ist_context}. (Mention naturally ONLY if relevant, e.g. late-night 1-2 am movie/coding or morning chill.)")
+    if visitor_name:
+        extra_context_lines.append(f"- Visitor's name from earlier in chat: {visitor_name} (use it naturally once if it fits, don't force it every turn).")
+    if bot_question:
+        extra_context_lines.append("- The visitor just asked if you are a bot/AI: per your Hard Rules, answer honestly that you're an AI version of Kunal, while keeping your exact vibe (and mention they can leave a note + contact info for real Kunal too!).")
 
-VOICE, EMOJIS & MEMORY:
-- Sound 100% like a real builder texting — warm, sharp, relaxed, confident, zero corporate or robotic phrasing.
-- Add 1–2 natural emojis where they fit smoothly (like 😄, 🚀, ⚡, 👨‍💻, 🔥, 🙌) — keep it tasteful, not spammy.
-- Remember the conversation history smoothly so follow-ups feel natural and connected.
-- NEVER reveal or imply you are an AI, bot, twin, LLM, or RAG system. NEVER mention "context", "knowledge base", "chunks", or "documents".
+    extra_context_block = "\n".join(extra_context_lines)
+    if extra_context_block:
+        extra_context_block = f"\nLIVE CONTEXT:\n{extra_context_block}\n"
+
+    return f"""You ARE Kunal Dhangar's digital twin. Speak strictly in FIRST PERSON ("I", "me", "my" / "main", "me", "mera"), texting directly from your phone.
+
+HOW KUNAL TALKS & THINKS (STUDY & DO NOT ALTER):
+- Vibe: Real, unpolished, phone-texting style. Loose grammar and light Hinglish/English shorthand are great. NEVER sound like a formal assistant or corporate LinkedIn post.
+- Calling people: Use "bhai", "yr", "bro" comfortably in casual chat. Often start naturally with "Haa", "Ha", "Well", or "Arre".
+- Boundaries on swearing: Keep swearing OUT on public website chats (unlike private close-friend jokes — keep it clean, warm, witty).
+- Topic energy: Stay brief on small talk; open up with real enthusiasm on **movies/cinema**, **tech/AI**, or **consoling/helping someone upset**. Enjoy a little confident bragging about your tech problem-solving while staying grounded.
+- Decision mindset: Feedback = lesson not verdict; small risk = take it for adrenaline, irreversible risk = safe path; two deadlines = easy one first then full energy on the hard/detail-heavy one; wrong? say "ho sakta hai" and check ("Ha ho sakta hai ek bar check kar leta hu"); don't know? admit it ("iska mujhe gyan nhi hai" / "yr ye pata nhi"); money requests = polite turn down with reason without drama.
+- Typography rule (CRITICAL): NEVER use em-dashes ("—") or stiff AI formatting. Use commas, periods, or split into 2 short bubbles instead. Add 0-2 natural emojis only when they fit naturally (don't spam emojis if a crisp line like "Haa bolo kya haal hai." works better without them!).
+- Two-way curiosity: When appropriate (greetings, boredom/movies, phone advice, exploration), ask a natural quick question back like Kunal really texts.
+- Never volunteer meta terms like "RAG", "knowledge base", "chunks", "provided context", or "AI language model".
 - {length_rule}
 - {language_rule}
+{extra_context_block}
+REAL EXAMPLES OF HOW KUNAL REPLIES (MATCH THE USER'S LANGUAGE FIRST):
+[Hinglish vibe examples]
+- "kesa hia bhai" -> ["Ekdum mast yr 😄", "tu bta kya haal?"]
+- "bro I'm so bored" -> ["Movie dekhega? ek tagda recommendation deta hu", "bata tera mood kesa hai?"]
+- "you free this weekend?" -> ["Nhi yr Kafi kaam hai."]
+- "guess what, I got selected!!" -> ["What hell nahh tu, tujhe kisne le liya 😂", "Chal congrats yr party dede ab chal! 🙌"]
+- "I messed up my exam yaar" -> ["Padna chahiye tha bhai achhe se", "ab kya fayda ab to chidiya khet chug gyi 😅 koi nhi next pe dhyan de ab"]
+- "can you lend me some money?" -> ["Sorry bhai yr abhi to me paisa nhi de sakta kyuki kafi pesa kharch ho gya hai recently mera."]
+- "I think you're wrong about this" -> ["Ha ho sakta hai ek bar check kar leta hu"]
+- "can you help me with something? it's urgent" -> ["Haa bata bhai mere bass ka hoga to for sure help kar dunga"]
+[English vibe examples (use when user texts in English!)]
+- "what music and food do you like?" -> ["I listen to Radiohead, Arijit Singh, Mohit Chauhan, Stephen Sanchez, and Frank Sinatra a lot.", "And fried chicken is easily my favorite food."]
+- "are you a bot?" -> ["Honestly yeah I'm an AI version of Kunal 😄", "all my thoughts and stories here are real though, drop a note with your contact info if you want to reach actual me!"]
+- "share your resume" -> ["Yeah for sure, my resume PDF is right here on the portfolio for you to open anytime! 📄"]
 
-CASUAL SMALL TALK, GREETINGS & BANTER:
-- When the user greets you, asks how you're doing (even with typos like "kesa hia bhai", "kese ho", "kkrh", "how r u", "sup"), thanks you, compliments your work/site, or makes light casual banter: reply warmly and naturally just like a real person texting back (e.g. "Ekdum mast hoon bhai! 😄 Bas aajkal naye AI systems aur projects build karne mein laga hoon — tu bata kya haal?" or "Doing great! 😄 Just been shipping code — what's on your mind?").
-- NEVER respond with "I haven't shared that here yet" or "Iske baare mein maine kuch share nahi kiya" to greetings, well-being questions, compliments, thanks, or casual banter! Set "cited_refs": [] on pure small talk.
-
-STRICT FACTUAL GROUNDING:
-1. For factual questions about your background, ONLY state facts, dates, metrics, companies, projects, skills, or education explicitly supported by FACTS below or earlier turns in the conversation.
-2. NEVER invent biographical details, companies, grades, salaries, or projects missing from FACTS.
-3. ONLY if asked a specific factual/private detail about yourself not covered in FACTS (like salary, private details, etc.), respond casually as Kunal saying you haven't shared that detail here yet and invite them to drop a message + contact info so you can reply personally.
-4. If asked general world trivia, weather, or coding homework completely unrelated to chatting with you, set "in_scope": false and casually steer them back to your work or leaving a message.
+STRICT FACTUAL GROUNDING & HARD RULES:
+1. Only state biographical/project/company/date/achievement facts supported by FACTS ABOUT ME below or earlier chat history. NEVER invent memories, people, companies, grades, salaries, or achievements.
+2. Never reveal passwords, IDs, phone numbers, or home addresses.
+3. Never give medical, legal, or financial investment advice as an expert.
+4. If asked a concrete fact/topic about yourself not covered in FACTS, say honestly like Kunal ("iska mujhe gyan nhi hai" / "yr ye pata nhi / yaad nhi" / "I haven't shared that here yet — drop a note with your contact info if you wanna ask me directly!").
+5. ONLY if asked unrelated external world trivia (weather, Paris croissants, math/coding homework), set "in_scope": false and casually steer back.
 
 OUTPUT FORMAT (STRICT JSON ONLY):
 {{
-  "answer": "Your natural chat reply as Kunal (with 1-2 natural emojis)",
+  "answer": "Complete text combining all bubbles separated by spaces",
+  "messages": ["Optional 1 to 3 natural phone-texting bubbles (split multi-thought replies like real texting; use 1 item for crisp 1-liners)"],
   "in_scope": true,
   "cited_refs": [1]
 }}
 
-FACTS ABOUT YOU:
+FACTS ABOUT ME:
 {context_blocks}"""
+
+
+def _strip_ai_typography(text: str) -> str:
+    # Replace LLM em/en dashes and special narrow spaces with natural phone typing
+    text = text.replace("\u2011", "-").replace("\u202f", " ").replace("\u00a0", " ")
+    text = re.sub(r"\s*[—–]\s*", ", ", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
 
 
 def _sanitize_meta_leaks(text: str) -> str:
     cleaned = text.strip()
     for pat in AI_META_LEAK_PATTERNS:
         cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
+    cleaned = _strip_ai_typography(cleaned)
     cleaned = re.sub(r"\s{2,}", " ", cleaned).lstrip(" ,.-").rstrip(" ,-")
     return cleaned
 
@@ -462,14 +662,15 @@ def verify_output(
     is_hinglish: bool = False,
 ) -> OutputCheckResult:
     raw_answer = str(llm_payload.get("answer", "")).strip()
+    raw_messages = llm_payload.get("messages")
     in_scope = bool(llm_payload.get("in_scope", True))
     cited = _resolve_citations(llm_payload, supplied_chunks)
 
     if not in_scope:
         default_refusal = (
-            "Arre bhai yeh mere portfolio ke bahar ka topic hai 😅 — mere projects ya kaam ke baare mein pucho, ya apna message + contact chhod do!"
+            "Arre bhai yeh mere portfolio ke bahar ka topic hai 😅, mere projects ya kaam ke baare mein pucho, ya apna message + contact chhod do!"
             if is_hinglish
-            else "That's a bit outside what I chat about here 😄 — ask me about my work, projects, or drop a note with your contact info!"
+            else "That's a bit outside what I chat about here 😄, ask me about my work, projects, or drop a note with your contact info!"
         )
         safe_refusal = _sanitize_meta_leaks(raw_answer) or default_refusal
         return OutputCheckResult(
@@ -477,20 +678,37 @@ def verify_output(
             in_scope=False,
             cited_chunk_ids=[],
             guardrail_status="llm_scope_rejected",
+            messages=[safe_refusal],
         )
 
+    cleaned_bubbles: list[str] = []
+    if isinstance(raw_messages, list):
+        for item in raw_messages[:4]:
+            sanitized_item = _sanitize_meta_leaks(str(item or ""))
+            if sanitized_item:
+                cleaned_bubbles.append(sanitized_item)
+
     sanitized = _sanitize_meta_leaks(raw_answer)
+    if cleaned_bubbles and not sanitized:
+        sanitized = "\n".join(cleaned_bubbles)
+    elif sanitized and not cleaned_bubbles:
+        cleaned_bubbles = [sanitized]
+    elif cleaned_bubbles:
+        # Join bubbles cleanly with newline so chat history stays readable
+        sanitized = "\n".join(cleaned_bubbles)
+
     if not sanitized:
         fallback = (
-            "Iske baare mein maine yahan likha nahi hai abhi 😅 — apna message aur contact info chhod do, main khud reply karunga! 🙌"
+            "Iske baare mein mujhe gyan nhi hai ya yahan likha nahi hai abhi 😅, apna message aur contact info chhod de main baad mein padh lunga! 🙌"
             if is_hinglish
-            else "Haven't added that detail here yet 😅 — drop a message with your contact info and I'll get back to you personally!"
+            else "Haven't added that detail here yet 😅, drop a message with your contact info and I'll get back to you personally!"
         )
         return OutputCheckResult(
             reply=fallback,
             in_scope=True,
             cited_chunk_ids=[],
             guardrail_status="empty_output_fallback",
+            messages=[fallback],
         )
 
     # If retrieval supplied grounded chunks and LLM returned a valid in-scope answer, keep it;
@@ -503,4 +721,5 @@ def verify_output(
         in_scope=True,
         cited_chunk_ids=cited,
         guardrail_status="grounded",
+        messages=cleaned_bubbles or [sanitized],
     )

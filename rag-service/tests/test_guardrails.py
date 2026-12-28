@@ -4,6 +4,10 @@ from app.guardrails import (
     detect_hinglish,
     evaluate_retrieval,
     extract_inline_contact,
+    extract_visitor_name,
+    is_bot_identity_question,
+    is_excited_persona_topic,
+    suggest_contextual_links,
     verify_output,
     wants_full_explanation,
 )
@@ -191,3 +195,48 @@ def test_system_prompt_supports_crisp_deep_and_hinglish():
     deep_prompt = build_grounded_system_prompt([_chunk("chunk_99")], is_hinglish=False, detailed=True)
     assert "[1]" in deep_prompt
     assert "full explanation" in deep_prompt.lower() or "detailed" in deep_prompt.lower()
+
+
+def test_persona_scenarios_bursts_links_and_name_extraction():
+    for prompt in [
+        "bro I'm so bored",
+        "I messed up my exam",
+        "can you lend me some money?",
+        "are you a bot?",
+    ]:
+        ok, sel, _ = evaluate_retrieval(
+            chunks=[],
+            all_chunks=[_chunk("c1")],
+            min_score=0.12,
+            is_conversational=False,
+            has_history=False,
+            query_text=prompt,
+            is_hinglish=detect_hinglish(prompt),
+        )
+        assert ok and len(sel) >= 1, f"Expected persona prompt to pass: {prompt}"
+
+    assert extract_visitor_name("Hey I'm Rohit, hiring for backend") == "Rohit"
+    assert extract_visitor_name("I'm bored right now") is None
+    assert extract_visitor_name("I'm Kunal") is None
+
+    assert is_bot_identity_question("are you a bot?")
+    assert is_excited_persona_topic("Movie recommendation do bhai")
+
+    burst = verify_output(
+        {
+            "answer": "Glad you liked it—always tweaking!",
+            "messages": ["Ekdum mast yr 😄", "Glad you liked it—always tweaking!"],
+            "in_scope": True,
+            "cited_refs": [1],
+        },
+        supplied_chunks=[_chunk("abc123")],
+        is_conversational=False,
+    )
+    assert len(burst.messages) == 2
+    assert "—" not in burst.reply
+    assert ", always tweaking!" in burst.messages[1]
+
+    links = suggest_contextual_links("share your resume and HireCompass", "Here is my CV", [_chunk("abc123")])
+    labels = [l["label"] for l in links]
+    assert "See Projects" in labels
+    assert "Open Resume PDF" in labels

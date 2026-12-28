@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -31,10 +32,18 @@ def _parse_json_response(raw_text: str) -> dict[str, Any]:
         if isinstance(parsed, dict):
             return parsed
     except json.JSONDecodeError:
-        pass
+        obj_match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+        if obj_match:
+            try:
+                parsed = json.loads(obj_match.group(0))
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
 
     return {
         "answer": text,
+        "messages": [text] if text else [],
         "in_scope": True,
         "cited_chunk_ids": [],
         "suggested_followups": [],
@@ -96,8 +105,8 @@ class GroqClient:
                 payload = {
                     "model": active_model,
                     "messages": messages,
-                    "temperature": 0.4 if detailed else 0.55,
-                    "max_tokens": 950 if detailed else 480,
+                    "temperature": 0.42 if detailed else 0.58,
+                    "max_tokens": 1800 if detailed else 900,
                     "response_format": {"type": "json_object"},
                 }
                 for attempt in range(2):
@@ -105,13 +114,30 @@ class GroqClient:
                         resp = await client.post(GROQ_CHAT_URL, headers=headers, json=payload)
                         if resp.status_code in (401, 403):
                             raise GroqConfigError("GROQ_API_KEY was rejected by Groq API")
+                        if resp.status_code == 400:
+                            logger.warning(
+                                "Groq 400 on %s (attempt %d): %s",
+                                active_model,
+                                attempt + 1,
+                                resp.text[:300],
+                            )
+                            if attempt == 0 and "response_format" in payload:
+                                payload.pop("response_format", None)
+                                continue
+                            last_error = RuntimeError(f"Groq 400 on {active_model}: {resp.text[:200]}")
+                            break
                         if resp.status_code == 404:
                             logger.warning("Groq model %s unavailable (404); trying fallback", active_model)
                             last_error = RuntimeError(f"Model {active_model} returned 404")
                             break
-                        if resp.status_code in (429, 500, 502, 503, 504) and attempt == 0:
-                            logger.warning("Groq transient status %s; retrying once", resp.status_code)
-                            continue
+                        if resp.status_code in (429, 500, 502, 503, 504):
+                            if attempt == 0:
+                                logger.warning("Groq transient status %s on %s; backing off before retry", resp.status_code, active_model)
+                                await asyncio.sleep(1.2 if resp.status_code == 429 else 0.4)
+                                continue
+                            logger.warning("Groq status %s persisted on %s; trying fallback model if available", resp.status_code, active_model)
+                            last_error = RuntimeError(f"Groq status {resp.status_code} on {active_model}")
+                            break
                         resp.raise_for_status()
                         data = resp.json()
                         content = (

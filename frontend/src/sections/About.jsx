@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion as Motion, AnimatePresence } from "framer-motion";
-import { MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
+import { ArrowUpRight, Check, CheckCheck, MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
 import PromptBar from "../components/PromptBar";
 import LatticeLoader from "../components/LatticeLoader";
 import bnwPortrait from "../assets/BNW.png";
@@ -8,6 +8,9 @@ import bnwPortrait from "../assets/BNW.png";
 const RAG_URL = (import.meta.env.VITE_RAG_URL || "http://localhost:8000").replace(/\/+$/, "");
 const SESSION_KEY = "kunal_chat_session_id";
 const MESSAGES_KEY = "kunal_chat_messages";
+
+const formatMsgTime = () =>
+  new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 const createSessionId = () => `sess_${Math.random().toString(36).slice(2, 10)}`;
 
@@ -33,7 +36,7 @@ const INITIAL_MESSAGE = {
   id: "intro",
   role: "assistant",
   content:
-    "Hey! Kunal here 👋 Ask me anything about my work, projects, or journey (English ya Hinglish, dono chalega 😄). Want me to reply personally? Drop a note with your contact info and I'll read it later.",
+    "Hii me Kunal 👋 Ask me anything about my work, projects, movies, or life (English ya Hinglish dono chalega 😄). Want me to reply personally? Drop a note with your contact info and I'll read it later.",
 };
 
 const loadSavedMessages = () => {
@@ -52,9 +55,12 @@ const loadSavedMessages = () => {
   }
 };
 
-const computeTypingTargetMs = (replyText = "") => {
-  const jitter = Math.floor(Math.random() * 240) - 120;
-  return Math.min(4400, Math.max(1100, 850 + replyText.length * 14 + jitter));
+const computeTypingTargetMs = (replyText = "", isFollowUpBubble = false) => {
+  const jitter = Math.floor(Math.random() * 200) - 100;
+  if (isFollowUpBubble) {
+    return Math.min(2200, Math.max(620, 400 + replyText.length * 14 + jitter));
+  }
+  return Math.min(3600, Math.max(900, 680 + replyText.length * 13 + jitter));
 };
 
 const waitWithSignal = (ms, signal) =>
@@ -81,6 +87,7 @@ const waitWithSignal = (ms, signal) =>
 const About = () => {
   const [messages, setMessages] = useState(loadSavedMessages);
   const [loading, setLoading] = useState(false);
+  const [chatPhase, setChatPhase] = useState("idle"); // "idle" | "sent" | "seen" | "typing"
   const [loaderStatus, setLoaderStatus] = useState("working");
   const [errorMsg, setErrorMsg] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -123,7 +130,7 @@ const About = () => {
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, loading, loaderStatus, noteOpen]);
+  }, [messages, loading, chatPhase, loaderStatus, noteOpen]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
@@ -156,10 +163,13 @@ const About = () => {
     setErrorMsg("");
     setNoteOpen(false);
 
+    const userMsgId = `u_${Date.now()}`;
     const userMsg = {
-      id: `u_${Date.now()}`,
+      id: userMsgId,
       role: "user",
       content: query,
+      time: formatMsgTime(),
+      status: "sent",
     };
 
     const historyPayload = messages
@@ -170,6 +180,7 @@ const About = () => {
     setMessages((prev) => [...prev, userMsg]);
     setLoaderStatus("working");
     setLoading(true);
+    setChatPhase("sent");
 
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -177,7 +188,7 @@ const About = () => {
     const startedAt = performance.now();
 
     try {
-      const res = await fetch(`${RAG_URL}/api/rag/chat`, {
+      const fetchPromise = fetch(`${RAG_URL}/api/rag/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -188,26 +199,61 @@ const About = () => {
         }),
       });
 
+      // Natural texting rhythm: Delivered -> Seen checkmarks -> brief pause -> "typing..."
+      await waitWithSignal(220, controller.signal);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === userMsgId ? { ...m, status: "seen" } : m))
+      );
+      setChatPhase("seen");
+
+      await waitWithSignal(430, controller.signal);
+      setChatPhase("typing");
+
+      const res = await fetchPromise;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.detail || "Unable to send message right now.");
       }
 
-      // Simulate realistic human typing duration scaled by output length
-      const replyText = data.reply || "";
-      const elapsedMs = performance.now() - startedAt;
-      const remainingMs = Math.max(0, computeTypingTargetMs(replyText) - elapsedMs);
-      await waitWithSignal(remainingMs, controller.signal);
+      if (data.visitor_name) {
+        setNoteName((prev) => prev || data.visitor_name);
+      }
 
-      setLoaderStatus("done");
-      await waitWithSignal(240, controller.signal);
+      const rawBubbles =
+        Array.isArray(data.messages) && data.messages.length > 0
+          ? data.messages.filter((b) => typeof b === "string" && b.trim())
+          : [data.reply || ""];
+      const bubbles = rawBubbles.length > 0 ? rawBubbles : [data.reply || ""];
+      const links = Array.isArray(data.links) ? data.links : [];
 
-      const botMsg = {
-        id: `a_${Date.now()}`,
-        role: "assistant",
-        content: replyText,
-      };
-      setMessages((prev) => [...prev, botMsg]);
+      for (let idx = 0; idx < bubbles.length; idx += 1) {
+        const bubbleText = bubbles[idx];
+        if (idx === 0) {
+          const elapsedMs = performance.now() - startedAt;
+          const remainingMs = Math.max(0, computeTypingTargetMs(bubbleText, false) - elapsedMs);
+          await waitWithSignal(remainingMs, controller.signal);
+        } else {
+          setLoaderStatus("working");
+          await waitWithSignal(computeTypingTargetMs(bubbleText, true), controller.signal);
+        }
+
+        const isLast = idx === bubbles.length - 1;
+        if (isLast) {
+          setLoaderStatus("done");
+          await waitWithSignal(180, controller.signal);
+        }
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a_${Date.now()}_${idx}`,
+            role: "assistant",
+            content: bubbleText,
+            time: formatMsgTime(),
+            links: isLast ? links : [],
+          },
+        ]);
+      }
     } catch (err) {
       if (err.name === "AbortError") {
         setErrorMsg("Stopped.");
@@ -223,6 +269,7 @@ const About = () => {
         controllerRef.current = null;
       }
       setLoading(false);
+      setChatPhase("idle");
     }
   };
 
@@ -281,11 +328,13 @@ const About = () => {
   const handleStop = () => {
     controllerRef.current?.abort();
     setLoading(false);
+    setChatPhase("idle");
   };
 
   const handleReset = () => {
     controllerRef.current?.abort();
     setLoading(false);
+    setChatPhase("idle");
     const nextSessionId = createSessionId();
     try {
       window.localStorage.setItem(SESSION_KEY, nextSessionId);
@@ -295,6 +344,7 @@ const About = () => {
     }
     setSessionId(nextSessionId);
     setMessages([INITIAL_MESSAGE]);
+    setNoteName("");
     setErrorMsg("");
     setNoteOpen(false);
   };
@@ -344,7 +394,9 @@ const About = () => {
                   </span>
                 </div>
                 <p className="font-mono text-[10.5px] text-white/45 mt-0.5">
-                  {loading ? "typing..." : "Ask anything about me — English or Hinglish"}
+                  {chatPhase === "typing"
+                    ? "typing..."
+                    : "Ask anything about me — English or Hinglish"}
                 </p>
               </div>
             </div>
@@ -400,7 +452,70 @@ const About = () => {
                     }`}
                   >
                     <p className="whitespace-pre-wrap">{msg.content}</p>
+                    {(msg.time || (isUser && msg.status)) && (
+                      <div
+                        className={`mt-1.5 flex items-center gap-1 font-mono text-[10px] ${
+                          isUser ? "justify-end text-black/45" : "justify-start text-white/35"
+                        }`}
+                      >
+                        {msg.time && <span>{msg.time}</span>}
+                        {isUser &&
+                          (msg.status === "seen" ? (
+                            <CheckCheck size={12} className="text-sky-600" aria-label="Seen" />
+                          ) : (
+                            <Check size={12} className="text-black/40" aria-label="Sent" />
+                          ))}
+                      </div>
+                    )}
                   </div>
+
+                  {!isUser && Array.isArray(msg.links) && msg.links.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {msg.links.map((link) => {
+                        if (link.action === "open_note") {
+                          return (
+                            <button
+                              key={link.label}
+                              type="button"
+                              onClick={() => setNoteOpen(true)}
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[11px] text-white/80 hover:text-white transition-colors cursor-pointer"
+                            >
+                              <MessageSquarePlus size={11} />
+                              <span>{link.label}</span>
+                            </button>
+                          );
+                        }
+                        if (!link.external && link.url?.startsWith("#")) {
+                          return (
+                            <a
+                              key={link.label}
+                              href={link.url}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                document.querySelector(link.url)?.scrollIntoView({ behavior: "smooth" });
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[11px] text-white/80 hover:text-white transition-colors"
+                            >
+                              <span>{link.label}</span>
+                              <ArrowUpRight size={11} />
+                            </a>
+                          );
+                        }
+                        return (
+                          <a
+                            key={link.label}
+                            href={link.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] font-mono text-[11px] text-white/80 hover:text-white transition-colors"
+                          >
+                            <span>{link.label}</span>
+                            <ArrowUpRight size={11} />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
                 </Motion.div>
               );
             })}
@@ -427,7 +542,7 @@ const About = () => {
               </div>
             )}
 
-            {loading && (
+            {loading && chatPhase === "typing" && (
               <div className="flex items-start">
                 <div className="rounded-2xl rounded-bl-sm bg-white/[0.05] border border-white/[0.08] px-4 py-3 text-white/85">
                   <LatticeLoader

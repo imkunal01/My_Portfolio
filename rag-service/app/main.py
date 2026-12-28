@@ -18,6 +18,11 @@ from app.guardrails import (
     check_input,
     evaluate_retrieval,
     extract_inline_contact,
+    extract_visitor_name,
+    get_ist_context,
+    is_bot_identity_question,
+    is_excited_persona_topic,
+    suggest_contextual_links,
     verify_output,
     wants_full_explanation,
 )
@@ -374,6 +379,9 @@ async def chat_with_kunal(req: ChatRequest):
         )
         return {
             "reply": input_check.blocked_reply,
+            "messages": [input_check.blocked_reply],
+            "links": [],
+            "visitor_name": extract_visitor_name(req.message, history_dicts),
             "in_scope": False,
             "guardrail_status": input_check.reason,
             "latency_ms": latency_ms,
@@ -392,12 +400,15 @@ async def chat_with_kunal(req: ChatRequest):
             latency_ms = int((time.perf_counter() - started) * 1000)
             logger.info("Saved inline chat message id=%s contact=%s", note_id, inline_contact)
             confirm = (
-                "Done bhai — tera message aur contact info save kar liya hai! 🙌 Main baad mein padhke khud reply karunga."
+                "Done bhai, tera message aur contact info save kar liya hai! 🙌 Main baad mein padhke khud reply karunga."
                 if input_check.is_hinglish
-                else "Got it — saved your message and contact info! 🙌 I'll read it later and reach back out personally."
+                else "Got it, saved your message and contact info! 🙌 I'll read it later and reach back out personally."
             )
             return {
                 "reply": confirm,
+                "messages": [confirm],
+                "links": [],
+                "visitor_name": extract_visitor_name(req.message, history_dicts),
                 "in_scope": True,
                 "saved_note": True,
                 "guardrail_status": "contact_saved",
@@ -458,10 +469,9 @@ async def chat_with_kunal(req: ChatRequest):
             latency_ms,
         )
         boundary_reply = (
-            "Iske baare mein maine yahan kuch share nahi kiya hai abhi 😅 — "
-            "mere projects, tech stack ya journey ke baare mein puch lo, ya apna message + contact info drop kar do main baad mein padh lunga! 🙌"
+            "yr ye pata nhi ya iske baare mein yahan share nhi kiya abhi 😅, mere projects, music/movies ya journey puch lo, ya apna message + contact info drop kar do main baad mein padh lunga! 🙌"
             if input_check.is_hinglish
-            else "I haven't shared anything on that here yet 😅 — ask me about my projects, experience, or leave a message with your contact info and I'll read it later! 🙌"
+            else "Honestly haven't shared anything on that here yet 😅 ask me about my projects, music/movies, or drop a message with your contact info and I'll read it later! 🙌"
         )
         db.log_chat(
             {
@@ -476,17 +486,27 @@ async def chat_with_kunal(req: ChatRequest):
         )
         return {
             "reply": boundary_reply,
+            "messages": [boundary_reply],
+            "links": [{"label": "Leave a note", "action": "open_note"}],
+            "visitor_name": extract_visitor_name(req.message, history_dicts),
             "in_scope": False,
             "guardrail_status": gate_reason,
             "latency_ms": latency_ms,
         }
 
-    # 5. Layer 3 — Grounded Groq Generation (Crisp by default, Full Explanation when asked)
+    # 5. Layer 3 — Grounded Groq Generation (Kunal's persona + IST awareness + multi-bubble support)
     detailed = wants_full_explanation(req.message) or req.effort == "Deep"
+    visitor_name = extract_visitor_name(req.message, history_dicts)
+    excited_topic = is_excited_persona_topic(req.message)
+    bot_question = is_bot_identity_question(req.message)
     system_prompt = build_grounded_system_prompt(
         qualified_chunks,
         is_hinglish=input_check.is_hinglish,
         detailed=detailed,
+        ist_context=get_ist_context(),
+        visitor_name=visitor_name,
+        excited_topic=excited_topic,
+        bot_question=bot_question,
     )
     selected_model = req.model if req.model in ALLOWED_MODELS else None
     try:
@@ -541,8 +561,13 @@ async def chat_with_kunal(req: ChatRequest):
         }
     )
 
+    links = suggest_contextual_links(req.message, verified.reply, qualified_chunks)
+
     return {
         "reply": verified.reply,
+        "messages": verified.messages,
+        "links": links,
+        "visitor_name": visitor_name,
         "in_scope": verified.in_scope,
         "guardrail_status": verified.guardrail_status,
         "latency_ms": latency_ms,
